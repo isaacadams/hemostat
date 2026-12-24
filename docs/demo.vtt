@@ -12,12 +12,12 @@ Read the surrounding lines from the saved log
 without running the tests again.
 
 00:12.000 --> 00:15.800
-Only Hemostat kept all three clues in this test.
-RTK err gave the shortest reply at 43 tokens.
+Hemostat and full logs each solved 3 of 6 repairs.
+RTK (Rust) solved 2.
 
 00:15.800 --> 00:19.000
-Hemostat used 89 tokens, 46 more than RTK err,
-and included the test filename, checkout.test.ts.
+Hemostat (Blood) used 1,261 tokens including follow-ups,
+34% fewer than full logs. RTK used 2,840.
 
 00:19.000 --> 00:22.000
 Hemostat · github.com/isaacadams/hemostat

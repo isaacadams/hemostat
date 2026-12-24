@@ -121,16 +121,20 @@ priv struct Pool {
 priv fn pool() -> Pool { Pool { rows: [], counts: [], dropped: 0 } }
 
 priv fn add_row(mut p: Pool, text: str, limit: u64) {
+    add_repeated(mut p, text, limit, 1)
+}
+
+priv fn add_repeated(mut p: Pool, text: str, limit: u64, amount: u64) {
     if text.is_empty() { return }
     for i in 0..p.rows.len() {
         if p.rows[i] == text {
-            p.counts[i] += 1
+            p.counts[i] += amount
             return
         }
     }
-    if p.rows.len() >= limit { p.dropped += 1; return }
+    if p.rows.len() >= limit { p.dropped += amount; return }
     p.rows.push(text.clone())
-    p.counts.push(1)
+    p.counts.push(amount)
 }
 
 priv fn flush_pool(mut out: str, p: Pool) {
@@ -372,9 +376,17 @@ priv fn grouped_log(log: str) -> str {
         let start = pos
         let nl = std.text.find_byte_in(log,start,log.len(),10)
         pos = nl + 1
-        let s = safe_line(log[start..line_end(log,start,nl)])
-        if priority(s) > 0 { add_row(mut failures,s,24) }
-        else { add_row(mut other,s,12) }
+        let raw: view str = log[start..line_end(log,start,nl)]
+        let repeat: u64 = 1
+        while pos < log.len() {
+            let next = std.text.find_byte_in(log,pos,log.len(),10)
+            if raw != log[pos..line_end(log,pos,next)] { break }
+            pos = next + 1
+            repeat += 1
+        }
+        let s = safe_line(raw)
+        if priority(s) > 0 { add_repeated(mut failures,s,24,repeat) }
+        else { add_repeated(mut other,s,12,repeat) }
     }
     let out = ""
     flush_pool(mut out,failures)

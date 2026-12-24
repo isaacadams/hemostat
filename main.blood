@@ -71,10 +71,16 @@ pub fn priority(line: str) -> u8 {
 
 pub fn excerpt(line: str) -> str {
     let end = line.floor_char_boundary(std.num.min(line.len(), 200))
+    let s = clean_text(line[0..end], false)
+    if end < line.len() { s.push("…") }
+    s
+}
+
+priv fn clean_text(line: str, multiline: bool) -> str {
     let s = ""
     let escape = false
     let csi = false
-    for c in line[0..end].chars() {
+    for c in line.chars() {
         if c == 27 { escape = true; csi = false; continue }
         if escape {
             escape = false
@@ -85,9 +91,8 @@ pub fn excerpt(line: str) -> str {
             if c >= 32 && c <= 63 { continue }
             csi = false
         }
-        if c >= 32 && !(c >= 127 && c <= 159) { std.text.push_char(mut s, c) }
+        if (multiline && (c == 9 || c == 10)) || (c >= 32 && !(c >= 127 && c <= 159)) { std.text.push_char(mut s, c) }
     }
-    if end < line.len() { s.push("…") }
     s
 }
 
@@ -237,6 +242,10 @@ priv fn run(dir: str, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs,
     let mode = if explicit && args[0] != "run" { args[0].clone() } else { filter_mode(args, first) }
     let log = std.bytes.Bytes.into_str_lossy(move raw)
     let body = render_filter(mode, log)
+    if explicit {
+        body = clean_text(body, true)
+        if !body.is_empty() && !body.ends_with("\n") { body.push("\n") }
+    }
     let footer = "exit $code | $bytes bytes | hemostat show $id\n"
     std.sys.Stdio.write_out(body)?
     let extra: u64 = 0

@@ -186,3 +186,14 @@ with tempfile.TemporaryDirectory() as temp:
     assert protected.read_bytes() == b"unaltered"
 
 print("Usage, project scope, concurrent replay and rewrite checks passed")
+
+with tempfile.TemporaryDirectory() as temp:
+    os.environ["HEMOSTAT_DIR"] = temp
+    raw = b"\x1b[31merror: missing\x1b[0m\x07"
+    reply = run("err", "--", "printf", "%s", raw)
+    assert reply.startswith(b"error: missing\nexit 0 | "), reply
+    key = reply.split()[-1].decode()
+    assert gain(key)["preview_bytes"] == len(reply)
+    assert run("show", key) == raw
+    rows = "Error: 雨\r\nError: 雨\nfine\nError: 雨".encode()
+    assert run("pipe", "log", data=rows).startswith("[x3] Error: 雨\n".encode())

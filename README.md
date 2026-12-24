@@ -6,7 +6,7 @@ One test fails. Your coding agent gets a thousand lines of passing tests just to
 
 [![Watch the Hemostat demo](docs/demo.gif)](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4)
 
-[Watch the demo · 22 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Reproduce the video example](benchmarks/README.md#video-example) · [Sound effects in Blood](docs/sound/)
+[Watch the demo · 22 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Reproduce the video example](benchmarks/README.md#opening-example) · [Sound effects in Blood](docs/sound/)
 
 ```sh
 hemostat run -- npm test
@@ -37,7 +37,7 @@ With no answer choices, Qwen3-VL-2B passed 3 of 6 code repairs with Hemostat, 3 
 
 ## Compared with RTK
 
-The demo and comparison below use the [a42b52f build](https://github.com/isaacadams/hemostat/tree/a42b52fac6e292de6e4ebc75a0434a9b00cfca13). See the [follow-up audit](AUDIT.md) for feature gaps, fixes and new performance measurements.
+The video compares [AI task results](benchmarks/ai/). The historical comparison below uses the [a42b52f build](https://github.com/isaacadams/hemostat/tree/a42b52fac6e292de6e4ebc75a0434a9b00cfca13). See the [follow-up audit](AUDIT.md) for feature gaps, fixes and new performance measurements.
 
 Across ten logs, Hemostat returned **704 tokens** and kept **24 of 31** selected details. RTK’s `err` mode returned 12,454 tokens and kept 26. One repeated-warning log accounted for 12,000 of those RTK tokens. Across the other nine logs combined, `rtk err` was shorter at 454 tokens versus 668 for Hemostat.
 
@@ -76,6 +76,7 @@ hemostat show dL2RZzjfUHBi > full.log
 
 - **run** captures combined stdout and stderr, waits for completion and returns the child status. A signal maps to 128 plus its number. Hemostat uses 125 for internal errors. Piped stdin reaches the child. For interactive programs use bypass.
 - **Generic preview** includes up to eight warnings or 32 early failure excerpts plus the last three lines. Command-specific filters have separate limits. Failures take priority over warnings and numbered source excerpts. Diagnostic candidates include common resource failures and the first JavaScript or Python stack location immediately following a diagnostic. Excerpts are deduplicated, clipped at a UTF-8 boundary within 200 bytes and stripped of control characters. Keyword matching may miss failures or include harmless messages. Always check the exit code.
+- **Explicit previews** strip terminal control characters except tabs and line feeds. Raw output from bypass, large logs and replay can contain terminal controls.
 - **show** streams the original merged bytes, including terminal controls. Redirect untrusted or binary logs to a file.
 - **--lines** selects a 1-based inclusive range. **search** matches literal, case-sensitive text. **--errors** matches diagnostic keywords without adding stack context. These filters print numbered lines, retaining duplicates, and return 1 when nothing matches.
 - **Large logs** over 16 MiB bypass previews and filters. The replay command is printed on stderr in this case. Full replay remains available.

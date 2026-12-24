@@ -157,7 +157,12 @@ priv fn gain(dir: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio }
     let g = Gain {}
     let events: Vec<UsageEvent> = []
     let seen = Set.new<str>()
-    for line in std.text.lines_views(ledger) {
+    let pos: u64 = 0
+    while pos < ledger.len() {
+        let start = pos
+        let nl = std.text.find_byte_in(ledger, start, ledger.len(), 10)
+        pos = nl + 1
+        let line: view str = ledger[start..nl]
         let e = std.json.decode<UsageEvent>(line) ?? return usage_error("invalid usage record")
         if (!id.is_empty() && e.id != id) || (project && e.cwd_hash != cwd) { continue }
         // The bounded ledger holds fewer than a million events.

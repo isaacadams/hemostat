@@ -57,13 +57,14 @@ pub fn recall(dir: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock,
     let number: u64 = 0
     let emitted: u64 = 0
     let output = std.bytes.Bytes.new()
-    while pos < raw.len() {
+    let remaining = count
+    while pos < raw.len() && remaining > 0 {
         let from = pos
         while pos < raw.len() && raw.view_of()[pos] != 10 { pos += 1 }
         if pos < raw.len() { pos += 1 }
         number += 1
         if number < start { continue }
-        if number - start >= count { break }
+        remaining -= 1
         let row = raw.view_of()[from..pos]
         if !needle.is_empty() && std.bytes.rfind(row, needle).is_none() { continue }
         output.push_bytes(row)
