@@ -37,7 +37,9 @@ priv fn diagnostic(line: str) -> bool {
     let s = std.text.ascii_lower_str(line)
     s.contains("error") || s.contains("fail") || s.contains("panic") ||
     s.contains("fatal") || s.contains("exception") || s.contains("traceback") ||
-    s.contains("assertion") || s.contains("warning:")
+    s.contains("assertion") || s.contains("warning:") ||
+    s.contains("denied") || s.contains("exceeded") || s.contains("timed out") ||
+    s.contains("out of memory") || s.contains("no space left")
 }
 
 priv fn excerpt(line: str) -> str {
@@ -57,7 +59,14 @@ priv fn preview(log: str) -> str {
     let out = ""
     let seen: Set<str> = Set.new()
     for i in 0..lines.len() {
-        if i + 3 < lines.len() && (seen.len() >= 8 || !diagnostic(lines[i])) { continue }
+        if i + 3 < lines.len() {
+            if seen.len() >= 8 { continue }
+            // Preserve the first stack location when separated from the log tail.
+            if !diagnostic(lines[i]) {
+                let frame = lines[i].trim()
+                if i == 0 || !(frame.starts_with("at ") || frame.starts_with("File \"")) || !diagnostic(lines[i-1]) { continue }
+            }
+        }
         let s = excerpt(lines[i])
         if s.is_empty() || seen.contains(s) { continue }
         out.push("${i + 1} | $s\n")
@@ -69,6 +78,13 @@ priv fn preview(log: str) -> str {
 test "preview retains early errors and final context" {
     let result = preview("error: missing\nerror: missing\nnoise\nmore\nx\ny\nz")
     assert result == "1 | error: missing\n5 | x\n6 | y\n7 | z\n"
+}
+
+test "preview keeps the location and resource failure above cleanup noise" {
+    let result = preview("Error: bad input\n  at config.ts:19\nPermission denied\ncleanup\na\nb\nc")
+    assert result.contains("2 |   at config.ts:19")
+    assert result.contains("3 | Permission denied")
+    assert !result.contains("cleanup")
 }
 
 test "path traversal refused" {

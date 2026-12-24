@@ -1,10 +1,12 @@
 # Hemostat
 
-Give a coding agent a short diagnostic first. Keep the complete terminal log on your machine so the agent can request exact lines without running the command again.
+One test fails. Your coding agent gets a thousand lines of passing tests just to find the error.
+
+**Hemostat wraps a terminal command.** It shows a short diagnostic and the exit status, then lets the agent retrieve exact lines from a local log without running the command again.
 
 [![Watch the Hemostat demo](docs/demo.gif)](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4)
 
-[Watch with sound · 18 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Run the synthetic test shown in the video](demo.sh)
+[Watch the narrated demo · 32 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Run the synthetic test shown in the video](demo.sh) · [Transcript](docs/demo.vtt)
 
 ```sh
 hemostat run -- npm test
@@ -18,6 +20,12 @@ The included synthetic demo produces 1,003 lines and 13,977 bytes. Hemostat retu
 1003 | 1000 passed, 1 failed
 exit 1 | 13977 bytes | hemostat show dL2RZzjfUHBi
 ```
+
+## Compared with RTK
+
+Across ten logs, Hemostat returned **704 tokens** and kept **24 of 31** selected details. RTK’s `err` mode returned 12,454 tokens and kept 26. One repeated-warning log accounted for 12,000 of those RTK tokens. Across the other nine logs combined, `rtk err` was shorter at 454 tokens versus 668 for Hemostat.
+
+Hemostat missed seven errors in one log with 15 distinct failures. Use `hemostat show ID --errors` to check for additional matches. [Compare all three RTK modes and reproduce the measurements](benchmarks/).
 
 ## Build and try
 
@@ -46,9 +54,9 @@ hemostat show dL2RZzjfUHBi > full.log
 ```
 
 - **run** captures combined stdout and stderr, waits for completion and returns the child status. A signal maps to 128 plus its number. Hemostat uses 125 for internal errors. Use noninteractive commands because stdin is closed to input.
-- **Preview** includes up to eight distinct diagnostic excerpts before the last three lines, then the last three lines. Excerpts are deduplicated, clipped at a UTF-8 boundary within 200 bytes and stripped of control characters. Keyword matching may miss failures or include harmless messages. Always check the exit code.
+- **Preview** includes up to eight distinct diagnostic excerpts before the last three lines, then the last three lines. Diagnostic candidates include common resource failures and the first JavaScript or Python stack location immediately following a diagnostic. Excerpts are deduplicated, clipped at a UTF-8 boundary within 200 bytes and stripped of control characters. Keyword matching may miss failures or include harmless messages. Always check the exit code.
 - **show** streams the original merged bytes, including terminal controls. Redirect untrusted or binary logs to a file.
-- **--lines** selects a 1-based inclusive range. **search** matches literal, case-sensitive text. **--errors** uses the diagnostic keyword heuristic. These filters print numbered lines, retaining duplicates, and return 1 when nothing matches.
+- **--lines** selects a 1-based inclusive range. **search** matches literal, case-sensitive text. **--errors** matches diagnostic keywords without adding stack context. These filters print numbered lines, retaining duplicates, and return 1 when nothing matches.
 - **Large logs** over 16 MiB bypass previews and filters. The replay command is printed on stderr in this case. Full replay remains available.
 
 ## Using with an agent
