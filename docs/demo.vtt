@@ -11,13 +11,13 @@ and the source line in a short preview.
 Read the surrounding lines from the saved log
 without running the tests again.
 
-00:12.000 --> 00:16.000
-One synthetic test log, 45,030 tokens.
-RTK (Rust) err kept two clues in 43 tokens.
-Test kept none in 72. Summary kept one in 61.
+00:12.000 --> 00:15.800
+Only Hemostat kept all three clues in this test.
+RTK err gave the shortest reply at 43 tokens.
 
-00:16.000 --> 00:19.000
-Hemostat (Blood) kept all three clues in 89 tokens.
+00:15.800 --> 00:19.000
+Hemostat used 89 tokens, 46 more than RTK err,
+and included the test filename, checkout.test.ts.
 
 00:19.000 --> 00:22.000
 Hemostat · github.com/isaacadams/hemostat
