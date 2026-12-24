@@ -25,9 +25,9 @@ exit 1 | 13977 bytes | hemostat show dL2RZzjfUHBi
 
 - Use [native Blood filters](docs/filters.md) for commands such as `hemostat git diff`, `hemostat test -- pytest` and `hemostat filter cargo test < build.log`.
 - Review [shell and agent integrations](docs/usage.md) for opt-in command rewriting, recall by ID prefix and usage reports. `hemostat gain` estimates output tokens from byte counts and deducts later reads.
-- The optional [Python 3.11 frontend](filters/README.md) supports 62 RTK filter definitions, composable pipelines, dependency summaries and session analysis.
+- Use the [optional commands](filters/README.md) for 62 RTK filter definitions, composable pipelines, dependency summaries, session analysis and cost reports. They require Python 3.11+ and the bundled filters directory.
 
-These features overlap with RTK 1.4.0. Differences include shared diagnostic parsers, fewer host integrations, different replay IDs and no equivalent for the RTK plugin runtime, model proxy or delegation engine. See the [coverage table](docs/filters.md#coverage-against-rtk-140) before switching an automated workflow.
+These features overlap with RTK 1.4.0. Differences include shared diagnostic parsers, fewer host integrations, different replay IDs and no equivalent for the RTK plugin runtime, model proxy or delegation engine. See the [95-command migration guide](docs/coverage.md) before switching an automated workflow.
 
 ## Compared with RTK
 
@@ -35,7 +35,7 @@ The demo and comparison below use the [a42b52f build](https://github.com/isaacad
 
 Across ten logs, Hemostat returned **704 tokens** and kept **24 of 31** selected details. RTK’s `err` mode returned 12,454 tokens and kept 26. One repeated-warning log accounted for 12,000 of those RTK tokens. Across the other nine logs combined, `rtk err` was shorter at 454 tokens versus 668 for Hemostat.
 
-That build missed seven errors in one log with 15 distinct failures. Use `hemostat show ID --errors` to check for additional matches. [Compare all three RTK modes and reproduce the measurements](benchmarks/).
+That build missed seven errors in one log with 15 distinct failures. The current generic preview allows up to 32 early failure excerpts. Use `hemostat show ID --errors` to check for additional matches. [Compare all three RTK modes and reproduce the measurements](benchmarks/).
 
 ## Build and try
 

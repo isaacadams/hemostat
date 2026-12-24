@@ -22,6 +22,8 @@ hemostat show ID --errors              List diagnostic lines
 Optional commands with the filters directory and Python 3.11+
 hemostat rules list|filter|run|verify   Apply declarative filters
 hemostat methods|pipeline|verify       Inspect, compose or test filter definitions
+hemostat format|lint [ARGS]            Select an installed project checker
+hemostat config|env                    Show active paths or environment names
 hemostat deps [ROOT]                   Summarize project manifest dependencies
 hemostat session|discover|learn FILE   Analyze an exported agent transcript
 hemostat cc-economics FILE             Compare ccusage spending with output estimates
@@ -320,11 +322,12 @@ priv fn cli() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.St
         let script: Vec<str> = [args[0].clone(),args[2].clone(),"-c",args[3].clone()]
         args = move script
     }
-    if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+    if args.is_empty() || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
         std.sys.Stdio.write_out("$HELP\n")?
         return 0
     }
-    if args[0] == "rules" || args[0] == "verify" || args[0] == "methods" || args[0] == "pipeline" ||
+    if args[0] == "lint" || args[0] == "format" || args[0] == "env" || args[0] == "config" ||
+        args[0] == "rules" || args[0] == "verify" || args[0] == "methods" || args[0] == "pipeline" ||
         args[0] == "deps" || args[0] == "session" || args[0] == "discover" || args[0] == "learn" || args[0] == "cc-economics" {
         return companion(args)?
     }

@@ -105,3 +105,19 @@ with tempfile.TemporaryDirectory() as folder:
     assert dispatch("rules", "list").startswith(b"ansible")
     assert b"151/151" in dispatch("verify")
     print("Companion CLI checks passed")
+    os.environ["HS_TEST_NAME"] = "must-not-leak"
+    assert json.loads(dispatch("env", "HS_TEST_")) == ["HS_TEST_NAME"]
+    assert json.loads(dispatch("config"))["builtins"] == 62
+    assert dispatch("help") == dispatch("--help")
+    for name in ("ruff", "black", "eslint", "prettier"):
+        program = root / name
+        program.write_text('#!/bin/sh\nprintf "%s\\n" "$0 $*"\n')
+        program.chmod(0o700)
+    os.environ["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
+    assert b"ruff check src" in dispatch("lint", "src")
+    assert b"ruff format --check ." in dispatch("format")
+    (root / "pyproject.toml").write_text("[tool.black]")
+    assert b"black --check ." in dispatch("format")
+    (root / "pyproject.toml").rename(root / "python-example.toml")
+    assert b"eslint ." in dispatch("lint")
+    assert b"prettier --check ." in dispatch("format")

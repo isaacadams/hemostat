@@ -1,6 +1,8 @@
 """Opt-in project and pipeline helpers. Never execute commands found in input."""
 
 import argparse
+import os
+import shutil
 from decimal import Decimal, InvalidOperation
 from analytics import corrections, economics
 from collections import Counter
@@ -145,12 +147,42 @@ def pipeline(stages, rules, stream, check):
     sys.stdout.buffer.write(data)
 
 
+def checker(mode, argv):
+    """Use installed tools only. Never install packages or interpret shell input."""
+    py = Path("pyproject.toml")
+    js = Path("package.json")
+    python = (
+        py.is_file()
+        or Path("setup.cfg").is_file()
+        or Path("requirements.txt").is_file()
+    )
+    if python:
+        black = py.is_file() and "black" in tomllib.loads(read(py)).get("tool", {})
+        commands = {
+            "lint": ["ruff", "check"],
+            "format": ["black", "--check"] if black else ["ruff", "format", "--check"],
+        }
+    elif js.is_file():
+        commands = {"lint": ["eslint"], "format": ["prettier", "--check"]}
+    else:
+        raise ValueError("no Python or JavaScript manifest found")
+    cmd = commands[mode]
+    if not shutil.which(cmd[0]):
+        raise ValueError(f"{cmd[0]} must be installed on PATH")
+    code = subprocess.call([EXE, "run", "--", *cmd, *(argv or ["."])])
+    return code if code >= 0 else 128 - code
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     commands = p.add_subparsers(required=True, dest="mode")
     commands.add_parser("deps").add_argument(
         "root", type=Path, nargs="?", default=Path.cwd()
     )
+    commands.add_parser("env").add_argument("prefix", nargs="?", default="")
+    commands.add_parser("config")
+    for name in ("lint", "format"):
+        commands.add_parser(name)
     learn = commands.add_parser("learn")
     learn.add_argument("export", type=Path)
     learn.add_argument("--minimum", type=int, default=2)
@@ -168,8 +200,24 @@ def main():
         if mode == "pipeline":
             c.add_argument("--check", action="store_true")
             c.add_argument("stages", nargs="+")
+    if sys.argv[1:2] in (["lint"], ["format"]) and sys.argv[2:3] not in (
+        ["-h"],
+        ["--help"],
+    ):
+        sys.exit(checker(sys.argv[1], sys.argv[2:]))
     args = p.parse_args()
-    if args.mode == "deps":
+    if args.mode == "env":
+        result = sorted(name for name in os.environ if name.startswith(args.prefix))
+    elif args.mode == "config":
+        result = {
+            "log_dir": os.environ.get("HEMOSTAT_DIR", str(Path.home() / ".hemostat")),
+            "filter_dir": str(ROOT),
+            "max_filter_bytes": LIMIT,
+            "builtins": len(load(None)[0]),
+            "token_estimate": "ceil(bytes/4)",
+            "captures_stdin": False,
+        }
+    elif args.mode == "deps":
         result = deps(args.root)
     elif args.mode == "learn":
         result = corrections(read(args.export), args.minimum)
