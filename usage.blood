@@ -1,0 +1,214 @@
+namespace hemostat
+
+// Never record arguments or output in the usage file.
+@derive(std.Json)
+priv struct UsageEvent {
+    id: str
+    command: str
+    code: u8
+    input_bytes: u64
+    emitted_bytes: u64
+    elapsed_ms: u64
+    recall: bool
+    utc_s: i64
+    cwd_hash: u64
+}
+
+priv fn cwd_key() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.hash.xxh64(std.sys.Fs.resolve(".")?, 0)
+}
+
+priv fn append_event(dir: str, e: UsageEvent) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.path.OsPath.from_str("$dir/.usage.jsonl")
+    let fd = std.sys.Fs.open_mode_os(file, .ReadWriteCreateNoFollow, 384)?
+    defer { std.sys.Fs.close(move fd) ?? () }
+    let meta = std.sys.Fs.stat_fd(fd)?
+    if meta.kind != .File || meta.nlink != 1 || (meta.mode & 63) != 0 { return false }
+    let line = std.json.encode(e)
+    line.push("\n")
+    std.sys.Fs.lock(fd, .Exclusive)?
+    let at = std.sys.Fs.size(fd)?
+    if at > 67_108_864 - line.len() { return false }
+    std.sys.Fs.write_at(fd, at, line)? == line.len()
+}
+
+priv fn record(dir: str, event: UsageEvent) needs { std.sys.Fs, std.sys.Stdio } {
+    if !(append_event(dir, event) ?? false) {
+        std.sys.Stdio.eprintln("hemostat: could not record usage, check .usage.jsonl permissions and 64 MiB limit")
+    }
+}
+
+pub fn record_run(dir: str, id: str, code: u8, input_bytes: u64, output_bytes: u64, command: str, elapsed_ms: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let name = std.path.file_name(command) ?? "other"
+    if name.len() > 80 { name = "other" }
+    record(dir, UsageEvent { id: id.clone(), command: move name, code, input_bytes, emitted_bytes: output_bytes,
+        elapsed_ms, recall: false, utc_s: std.sys.Clock.wall().ns / 1000000000, cwd_hash: cwd_key() ?? 0 })
+}
+
+pub fn record_recall(path: str, n: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let dir = std.path.parent(path) ?? return
+    let id = std.path.file_name(path) ?? return
+    record(dir, UsageEvent { id: move id, command: "", code: 0, input_bytes: 0, emitted_bytes: n,
+        elapsed_ms: 0, recall: true, utc_s: std.sys.Clock.wall().ns / 1000000000, cwd_hash: cwd_key() ?? 0 })
+}
+
+@derive(std.Json)
+priv struct Gain {
+    captures: u64 = 0
+    failures: u64 = 0
+    recall_events: u64 = 0
+    unattributed_recall_events: u64 = 0
+    initial_bytes: u64 = 0
+    preview_bytes: u64 = 0
+    retrieved_bytes: u64 = 0
+    initial_input_tokens: u64 = 0
+    initial_output_tokens: u64 = 0
+    retrieved_output_tokens: u64 = 0
+    net_saved_tokens: i64 = 0
+    elapsed_ms: u64 = 0
+    estimator: str = "ceil(bytes/4) per message"
+    measurement_complete: bool = true
+}
+
+priv fn add_event(mut g: Gain, e: UsageEvent, mut seen: Set<str>) {
+    let emitted = (e.emitted_bytes + 3) / 4
+    if e.recall {
+        g.recall_events += 1
+        g.retrieved_bytes += e.emitted_bytes
+        g.retrieved_output_tokens += emitted
+        if !seen.contains(e.id) {
+            g.unattributed_recall_events += 1
+            g.measurement_complete = false
+        }
+    } else {
+        let _ = seen.insert(e.id.clone())
+        g.captures += 1
+        if e.code != 0 { g.failures += 1 }
+        g.initial_bytes += e.input_bytes
+        g.preview_bytes += e.emitted_bytes
+        g.initial_input_tokens += (e.input_bytes + 3) / 4
+        g.initial_output_tokens += emitted
+        g.elapsed_ms += e.elapsed_ms
+    }
+    g.net_saved_tokens = g.initial_input_tokens.to_i64() - g.initial_output_tokens.to_i64() - g.retrieved_output_tokens.to_i64()
+}
+
+priv fn usage_error(msg: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hemostat: $msg")
+    125
+}
+
+priv fn read_ledger(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(file)? { return "" }
+    let fd = std.sys.Fs.open(file, .ReadNonBlockNoFollow)?
+    defer { std.sys.Fs.close(move fd) ?? () }
+    let meta = std.sys.Fs.stat_fd(fd)?
+    if meta.kind != .File || meta.nlink != 1 || (meta.mode & 63) != 0 { return "!" }
+    std.sys.Fs.lock(fd, .Shared)?
+    let n = std.sys.Fs.size(fd)?
+    if n > 67_108_864 { return "!" }
+    let raw = std.sys.Fs.read_exact_at(fd, 0, n)?
+    std.text.from_utf8(raw) ?? "!"
+}
+
+priv fn period_key(s: i64, group: str) -> str {
+    let dt = std.time.utc(std.time.Timestamp { ns: s * 1000000000 })
+    if group == "weekly" {
+        let back: i64 = match std.time.weekday(dt.date) {
+            .Mon => 0, .Tue => 1, .Wed => 2, .Thu => 3, .Fri => 4, .Sat => 5, .Sun => 6,
+        }
+        return std.time.format_date(std.time.add_days(dt.date, -back))
+    }
+    let date = std.time.format_date(dt.date)
+    if group == "monthly" { return date[0..7].clone() }
+    date
+}
+
+priv fn gain(dir: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let group = ""
+    let csv = false
+    let json = false
+    let history = args[0] == "history"
+    let project = false
+    let id = ""
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i] == "--json" { json = true; csv = false }
+        else if (args[i] == "--format" || args[i] == "-f") && i + 1 < args.len() {
+            i += 1
+            json = args[i] == "json"
+            csv = args[i] == "csv"
+            if !json && !csv && args[i] != "text" { return usage_error("unknown output format") }
+        }
+        else if args[i] == "--daily" || args[i] == "-d" { group = "daily" }
+        else if args[i] == "--weekly" || args[i] == "-w" { group = "weekly" }
+        else if args[i] == "--monthly" || args[i] == "-m" { group = "monthly" }
+        else if args[i] == "--history" || args[i] == "-H" { history = true }
+        else if args[i] == "--project" || args[i] == "-p" { project = true }
+        else if valid_id(args[i]) && id.is_empty() { id = args[i].clone() }
+        else { return usage_error("gain [--json] [--history] [--project] [ID]") }
+        i += 1
+    }
+    let cwd = if project { cwd_key()? } else { 0u64 }
+    let ledger = read_ledger("$dir/.usage.jsonl")?
+    if !ledger.is_empty() && !ledger.ends_with("\n") { return usage_error("unreadable or incomplete usage ledger") }
+    let buckets = Map.new<str, Gain>()
+    let keys: Vec<str> = []
+    let g = Gain {}
+    let events: Vec<UsageEvent> = []
+    let seen = Set.new<str>()
+    for line in std.text.lines_views(ledger) {
+        let e = std.json.decode<UsageEvent>(line) ?? return usage_error("invalid usage record")
+        if (!id.is_empty() && e.id != id) || (project && e.cwd_hash != cwd) { continue }
+        // The bounded ledger holds fewer than a million events.
+        if e.utc_s < 0 || e.utc_s > 9_223_372_036 || e.input_bytes > 8_000_000_000_000 || e.emitted_bytes > 8_000_000_000_000 || e.elapsed_ms > 8_000_000_000_000 {
+            return usage_error("usage record exceeds supported range")
+        }
+        add_event(mut g, e, mut seen)
+        if !group.is_empty() {
+            let key = period_key(e.utc_s, group)
+            if !buckets.contains(key) { keys.push(key.clone()) }
+            let bucket = buckets.remove(key) ?? Gain {}
+            add_event(mut bucket, e, mut seen)
+            buckets.insert(move key, move bucket)
+        }
+        if history { events.push(move e) }
+    }
+    keys.sort()
+    let periods = std.json.object()
+    if csv { std.sys.Stdio.write_out("period,captures,failures,reads,raw_bytes,preview_bytes,retrieved_bytes,estimated_net_tokens,elapsed_ms\n")? }
+    for key in keys {
+        let bucket = buckets.remove(key) ?? continue
+        if json {
+            let v = std.json.Value.parse(std.json.encode(bucket)) ?? return 125
+            periods.push(key, v)
+        } else if csv {
+            csv_row(key, bucket)?
+        } else {
+            std.sys.Stdio.write_out("$key  ${bucket.captures} captures, ${bucket.recall_events} reads, ${bucket.net_saved_tokens} estimated tokens saved\n")?
+        }
+    }
+    if csv { csv_row("total", g)?; return 0 }
+    if json {
+        let groups = std.json.ObjectBuilder.finish(move periods).encode()
+        let data = std.json.encode(g)
+        let rows = std.json.encode(events)
+        std.sys.Stdio.write_out("{\"output_accounting\":$data,\"events\":$rows,\"periods\":$groups}\n")?
+    } else {
+        for e in events { std.sys.Stdio.write_out("${std.json.encode(e)}\n")? }
+        std.sys.Stdio.write_out("${g.captures} captures (${g.failures} failed, ${g.elapsed_ms} ms), ${g.recall_events} reads (${g.unattributed_recall_events} unlinked)\n")?
+        std.sys.Stdio.write_out("Bytes: ${g.initial_bytes} raw, ${g.preview_bytes} preview, ${g.retrieved_bytes} retrieved\n")?
+        std.sys.Stdio.write_out("Estimated tokens saved: ${g.net_saved_tokens} = ${g.initial_input_tokens} raw - ${g.initial_output_tokens} preview - ${g.retrieved_output_tokens} retrieved (ceil(bytes/4) per message)\n")?
+    }
+    0
+}
+
+pub fn usage_dispatch(dir: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    if args[0] == "recall" { return recall(dir, args)? }
+    if args[0] == "gain" || args[0] == "history" { return gain(dir, args)? }
+    integration(args)?
+}
+
+priv fn csv_row(key: str, g: Gain) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$key,${g.captures},${g.failures},${g.recall_events},${g.initial_bytes},${g.preview_bytes},${g.retrieved_bytes},${g.net_saved_tokens},${g.elapsed_ms}\n")?
+}

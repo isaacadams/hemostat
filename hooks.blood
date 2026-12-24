@@ -1,0 +1,125 @@
+namespace hemostat
+
+// Prefix only a single literal command. Never execute or normalize shell input.
+// Decline shell syntax, escaped words, pipes, redirects, globbing and substitutions.
+priv fn rewrite_command(cmd: str) -> str {
+    if cmd.is_empty() || cmd.len() > 8192 || cmd.starts_with(" ") { return "" }
+    for c in cmd.chars() {
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { continue }
+        if c == ' ' || c == '_' || c == '-' || c == '.' || c == ':' || c == '=' || c == '/' || c == '+' || c == ',' || c == '@' { continue }
+        return ""
+    }
+    let parts = cmd.split(" ")
+    let exe = parts[0]
+    let sub = if parts.len() > 1 { parts[1].clone() } else { "" }
+    if exe.is_empty() || exe.contains("/") { return "" }
+    let supported =
+        (exe == "git" && (sub == "status" || sub == "log" || sub == "diff" || sub == "show")) ||
+        ((exe == "cargo" || exe == "go" || exe == "bun" || exe == "dotnet" || exe == "deno") &&
+            (sub == "test" || sub == "build" || sub == "check" || sub == "clippy" || sub == "vet")) ||
+        ((exe == "npm" || exe == "pnpm" || exe == "yarn") && (sub == "test" || sub == "build" || sub == "lint")) ||
+        ((exe == "python" || exe == "python3") && sub == "-m" && parts.len() > 2 && parts[2] == "pytest") ||
+        exe == "pytest" || exe == "vitest" || exe == "jest" || exe == "rspec" || exe == "ctest" ||
+        (exe == "ruff" && sub == "check") || exe == "mypy" || exe == "pyright" || exe == "eslint" ||
+        (exe == "docker" && (sub == "ps" || sub == "logs")) || (exe == "kubectl" && (sub == "get" || sub == "logs")) ||
+        exe == "rg" || exe == "grep" || exe == "ls" || exe == "tree" || exe == "fd"
+    if !supported { return "" }
+    let mode = filter_mode(parts, 0)
+    if mode == "raw" || mode == "generic" { return "" }
+    "hemostat $cmd"
+}
+
+priv fn hook_reply(host: str, text: str) -> str {
+    let root = std.json.Value.parse(text) ?? return ""
+    let .Object { keys: root_keys, .. } = root else { return "" }
+    let fields = Set.new<str>()
+    for i in 0..root_keys.len() { if !fields.insert(root_keys.get(i).clone()) { return "" } }
+    let event = root.get("hook_event_name") ?? std.json.Value.Str { value: "PreToolUse" }
+    if (event.as_str() ?? "") != "PreToolUse" { return "" }
+    let name = root.get("tool_name") ?? return ""
+    let expected = if host == "trae" { "RunCommand" } else { "Bash" }
+    if (name.as_str() ?? "") != expected { return "" }
+    let input = root.get("tool_input") ?? return ""
+    let .Object { keys, values } = input else { return "" }
+    let keyset = Set.new<str>()
+    let result = std.json.object()
+    let changed = false
+    for i in 0..keys.len() {
+        let key = keys.get(i)
+        if !keyset.insert(key.clone()) { return "" }
+        let v = values.get(i)
+        if key == "command" {
+            let cmd = v.as_str() ?? return ""
+            // Codex requires a grant to rewrite. Give advice only.
+            if host == "codex" {
+                let mode = root.get("permission_mode") ?? return ""
+                if (mode.as_str() ?? "") != "default" { return "" }
+            }
+            let replacement = rewrite_command(cmd)
+            if replacement.is_empty() { return "" }
+            result.push(key, std.json.Value.Str { value: move replacement })
+            changed = true
+        } else {
+            result.push(key, v)
+        }
+    }
+    if !changed { return "" }
+    let updated = std.json.ObjectBuilder.finish(move result).encode()
+    if host == "codex" {
+        return "{\"systemMessage\":\"Consider hemostat for this command. Original command and approval checks unchanged.\"}\n"
+    }
+    "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"updatedInput\":$updated}}\n"
+
+}
+
+priv const SHELL_CODE: str = r#"hs() { command hemostat run -- "$@"; }
+htest() { command hemostat test -- "$@"; }
+hgit() { command hemostat git "$@"; }
+hgain() { command hemostat gain "$@"; }
+"#
+
+pub fn integration(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if args[0] == "rewrite" {
+        let start = if args.len() >= 2 && args[1] == "--" { 2u64 } else { 1u64 }
+        if start >= args.len() { return 1 }
+        let command = args[start].clone()
+        for i in start+1..args.len() {
+            // Multiple argv words can only represent single literal tokens.
+            if args[start].contains(" ") || args[i].contains(" ") || args[i].is_empty() { return 1 }
+            command.push(" ")
+            command.push(args[i])
+        }
+        let replacement = rewrite_command(command)
+        if replacement.is_empty() { return 1 }
+        std.sys.Stdio.write_out("$replacement\n")?
+        return 0
+    }
+    let host = if args.len() == 2 { args[1].clone() } else { "claude" }
+    if args.len() > 2 { return 125 }
+    if args[0] == "init" && (host == "bash" || host == "zsh") {
+        std.sys.Stdio.write_out(SHELL_CODE)?
+        return 0
+    }
+    if host != "claude" && host != "codex" && host != "trae" {
+        std.sys.Stdio.eprintln("hemostat: expected claude, codex or trae")
+        return 125
+    }
+    if args[0] == "hook" {
+        let bytes = std.sys.Stdio.read_all_bytes(262144) ?? return 0
+        let text = bytes.to_str() ?? return 0
+        let reply = hook_reply(host, text)
+        if !reply.is_empty() { std.sys.Stdio.write_out(reply)? }
+        return 0
+    }
+    let matcher = if host == "trae" { "RunCommand" } else { "Bash" }
+    std.sys.Stdio.write_out("{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"$matcher\",\"hooks\":[{\"type\":\"command\",\"command\":\"hemostat hook $host\"}]}]}}\n")?
+    0
+}
+
+test "rewrite declines shell expressions and nested wrappers" {
+    assert rewrite_command("git status") == "hemostat git status"
+    assert rewrite_command("git status | cat") == ""
+    assert rewrite_command("git status\nls") == ""
+    assert rewrite_command("git push") == ""
+    assert rewrite_command("hemostat git status") == ""
+}

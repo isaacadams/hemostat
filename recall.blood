@@ -1,0 +1,79 @@
+namespace hemostat
+
+priv fn recall_problem(msg: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hemostat: $msg")
+    125
+}
+
+// Logs have random names. Only a unique prefix may identify a log. For an
+// omitted ID use the latest modified regular log, never a usage sidecar.
+pub fn recall(dir: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let prefix = ""
+    let needle = ""
+    let start: u64 = 1
+    let count = std.u64.MAX
+    let list = false
+    let i: u64 = 1
+    while i < args.len() {
+        let key = args[i]
+        if key == "--list" { list = true }
+        else if key == "--full" { i += 1; continue }
+        else if key == "--grep" && i + 1 < args.len() { i += 1; needle = args[i].clone() }
+        else if (key == "--from" || key == "--lines") && i + 1 < args.len() {
+            i += 1
+            let n = std.num.parse_u64(args[i]) ?? return recall_problem("invalid line number")
+            if n == 0 { return recall_problem("line arguments must be positive") }
+            if key == "--from" { start = n } else { count = n }
+        } else if !key.starts_with("-") && !key.is_empty() && prefix.is_empty() { prefix = key.clone() }
+        else { return recall_problem("recall [ID] [--full] [--from N] [--lines N] [--grep TEXT] [--list]") }
+        i += 1
+    }
+    let id = ""
+    let latest: i64 = 0
+    if valid_id(prefix) && !list { id = prefix.clone() }
+    else if std.sys.Fs.exists(dir)? {
+        for entry in std.sys.Fs.list(dir)? {
+            if !valid_id(entry.name) || !entry.name.starts_with(prefix) { continue }
+            let meta = std.sys.Fs.lstat("$dir/${entry.name}")?
+            if meta.kind != .File { continue }
+            if list {
+                std.sys.Stdio.write_out("${entry.name} ${meta.len} bytes ${meta.modified.ns} ns\n")?
+            } else if !prefix.is_empty() && !id.is_empty() { return recall_problem("ambiguous log prefix") }
+            else if id.is_empty() || meta.modified.ns >= latest {
+                id = entry.name.clone()
+                latest = meta.modified.ns
+            }
+        }
+    }
+    if list { return 0 }
+    if id.is_empty() { return recall_problem("no matching log") }
+    let path = "$dir/$id"
+    if start == 1 && count == std.u64.MAX && needle.is_empty() {
+        return inspect(path, ["show", id.clone()])?
+    }
+    // Preserve byte sequences, CRLF and an unterminated final line.
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(path, 16777216)?
+    let pos: u64 = 0
+    let number: u64 = 0
+    let emitted: u64 = 0
+    let output = std.bytes.Bytes.new()
+    while pos < raw.len() {
+        let from = pos
+        while pos < raw.len() && raw.view_of()[pos] != 10 { pos += 1 }
+        if pos < raw.len() { pos += 1 }
+        number += 1
+        if number < start { continue }
+        if number - start >= count { break }
+        let row = raw.view_of()[from..pos]
+        if !needle.is_empty() && std.bytes.rfind(row, needle).is_none() { continue }
+        output.push_bytes(row)
+        emitted += pos - from
+        if output.len() >= 65536 {
+            std.sys.Stdio.write_out(output.view_of())?
+            output.clear()
+        }
+    }
+    if !output.is_empty() { std.sys.Stdio.write_out(output.view_of())? }
+    record_recall(path, emitted)
+    0
+}
