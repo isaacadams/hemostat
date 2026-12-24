@@ -28,39 +28,52 @@ priv fn slide(mut out: Vec<f32>, ms: u64) {
     sound(mut out,ms,500,125.0f32,44.0f32,3.2f32,8)
 }
 
+// A shutter catch, the body of the shutter, then its spring returning.
+priv fn shutter(mut out: Vec<f32>, ms: u64) {
+    sound(mut out,ms,22,5800.0f32,4000.0f32,0.64f32,1)
+    sound(mut out,ms+9,118,660.0f32,340.0f32,1.25f32,2)
+    sound(mut out,ms+81,40,3200.0f32,2300.0f32,0.38f32,1)
+}
+
+priv fn latch(mut out: Vec<f32>, ms: u64) {
+    sound(mut out,ms,48,1840.0f32,1200.0f32,0.77f32,1)
+    sound(mut out,ms+18,210,210.0f32,108.0f32,2.85f32,4)
+}
+
 priv fn film(path: str, platelet: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<f32> = []
     for _ in 0..1056000 { out.push(0.0f32) }
     if platelet {
-        sound(mut out,230,980,350.0f32,1400.0f32,0.18f32,630)
         key(mut out,1230)
-        key(mut out,1320)
-        sound(mut out,1660,630,2100.0f32,270.0f32,0.55f32,41)
-        sound(mut out,5760,985,160.0f32,4800.0f32,0.22f32,645)
-        sound(mut out,6530,918,1600.0f32,180.0f32,0.46f32,560)
+        shutter(mut out,1590)
+        // Two crops snap into their new positions.
         key(mut out,7340)
-        key(mut out,7660)
+        latch(mut out,7660)
     } else {
-        sound(mut out,0,2570,3200.0f32,70.0f32,0.26f32,843)
-        for i in 0..45 { sound(mut out,41*i+i*i/3,19,4600.0f32,310.0f32,0.16f32,1) }
-        key(mut out,2500)
+        // A fast paper feed slows to a stop on the failing assertion.
+        for i in 0..45 { sound(mut out,41*i+i*i/3,19,4600.0f32,310.0f32,0.22f32,1) }
+        latch(mut out,2500)
         key(mut out,5540)
         key(mut out,5770)
         key(mut out,6020)
-        sound(mut out,9750,720,2900.0f32,230.0f32,0.46f32,125)
-        key(mut out,10440)
+        shutter(mut out,10440)
     }
-    slide(mut out,4000)
-    for i in 0..20 { key(mut out,4200+i*47+(i*13)%31) }
+    latch(mut out,4000)
+    for i in 0..16 { key(mut out,4200+i*61+(i*23)%39) }
     key(mut out,5320)
-    slide(mut out,9000)
+    if platelet { shutter(mut out,9000) } else { key(mut out,9000) }
+    // Reserve the one sweep for the benchmark reveal.
     slide(mut out,12000)
-    sound(mut out,12500,1470,90.0f32,2400.0f32,0.31f32,990)
-    key(mut out,13650)
-    key(mut out,14050)
-    sound(mut out,15790,510,2600.0f32,270.0f32,0.49f32,90)
-    slide(mut out,19000)
-    sound(mut out,19020,2520,250.0f32,43.0f32,1.1f32,74)
+    if platelet {
+        key(mut out,13650)
+        latch(mut out,15800)
+    } else {
+        key(mut out,12660)
+        shutter(mut out,15800)
+    }
+    // A short low impact leaves the logo clear for the music tail.
+    sound(mut out,19000,540,120.0f32,48.0f32,3.4f32,6)
+    sound(mut out,19007,92,960.0f32,690.0f32,0.71f32,1)
     let peak = 0.001f32
     for i in 0..out.len() {
         if out[i] > peak { peak = out[i] }
