@@ -28,3 +28,15 @@ jobs:
           python3 tests/filters.py
           python3 filters/rules.py verify
           python3 tests/usage.py
+          python3 tests/tools.py
+      - uses: actions/checkout@v4
+        with:
+          repository: rtk-ai/rtk
+          ref: 53db0fe8254ac6589b4c7f8ff8e4d00b880a3a56
+          path: .blood/reference
+          persist-credentials: false
+      - name: Check upstream diagnostics and saved bytes
+        run: |
+          python3 tests/filters.py .blood/reference
+          python3 benchmarks/replay.py .blood/reference > "$RUNNER_TEMP/replays"
+          test "$(wc -l < "$RUNNER_TEMP/replays")" -eq 75

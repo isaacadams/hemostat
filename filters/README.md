@@ -11,3 +11,16 @@ Python 3.11+ provides TOML and regular expression support for this optional fron
 The [62 built-in definitions and 151 examples](builtin/) come unchanged from [RTK v1.4.0's Apache-2.0 CLI](https://github.com/rtk-ai/rtk/tree/53db0fe8254ac6589b4c7f8ff8e4d00b880a3a56/src/filters). See the [license](builtin/LICENSE). Verification uses the same trailing-newline normalization as RTK. The independent interpreter supports command matching and exclusions, ANSI stripping, replacements, conditional summaries, line filtering, truncation, head and tail limits and empty-output messages.
 
 Only load trusted custom patterns. Python regex semantics and performance differ from Rust. Explicit configuration overrides definitions by name. First match wins in filename order. No project files are loaded automatically. Hemostat always merges stderr with stdout in run mode, regardless of filter_stderr. Above 16 MiB, run uses ordinary Hemostat replay and filter rejects the stream. An unmatched command uses normal Hemostat behavior or passes the stream through. The Blood binary's native filters run separately from this optional frontend. Do not assume a positive message means success. Check the exit code.
+
+## Pipeline and project tools
+
+    python3 filters/tools.py deps .
+    python3 filters/tools.py methods
+    python3 filters/tools.py pipeline --check gcc native/test
+    python3 filters/tools.py pipeline gcc native/test < build.log
+    python3 filters/tools.py session exported.jsonl
+    python3 filters/tools.py discover exported.jsonl
+
+Use up to 16 named filters in order. Prefix a Blood stdin filter with `native/`. Use `--config` for an explicit trusted TOML file. Stages transform text only. They cannot execute commands from the stream. Each input is limited to 16 MiB. Review the raw log before acting on a shortened result.
+
+Dependency summaries list direct package names or group names in package.json, pyproject.toml, Cargo.toml and composer.json. Session reads an explicitly supplied local JSONL export with Bash or RunCommand tool-use blocks. It reports wrapped, eligible and unsupported counts. Discover lists missed opportunities grouped by executable using the native rewrite policy. Avoid running it on sensitive exports on shared systems as each candidate passes through local process arguments. No history is uploaded, no commands from the file run, and no projected savings are invented.
