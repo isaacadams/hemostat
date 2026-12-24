@@ -1,5 +1,7 @@
 # How much of the test log reaches an agent?
 
+[AI task results, including follow-ups, elapsed time and cost assumptions](ai/)
+
 The demo and comparison below use the [a42b52f build](https://github.com/isaacadams/hemostat/tree/a42b52fac6e292de6e4ebc75a0434a9b00cfca13). See the [follow-up audit](../AUDIT.md) for feature gaps, fixes and new performance measurements.
 
 Hemostat returned **704 tokens** across ten logs and kept **24 of 31** selected details in the first response. [RTK 1.4.0](https://github.com/rtk-ai/rtk/releases/tag/v1.4.0) in error mode returned 12,454 tokens and kept 26. RTK test mode gave the shortest replies. The right choice depends on which details the agent needs.

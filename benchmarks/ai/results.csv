@@ -1,0 +1,37 @@
+suite,case,tool,correct,follow_ups,input_tokens,output_tokens,total_tokens,wall_seconds,prep_seconds,api_fee_usd,estimated_usd_at_0.20_per_hour
+Choose a patch,billing.c,hemostat,0,0,151,2,153,1.7713,0.0345,0,9.841e-05
+Choose a patch,billing.c,raw,0,0,168,2,170,1.9304,0.0151,0,0.00010724
+Choose a patch,billing.c,rtk,0,0,168,2,170,1.9477,0.0798,0,0.00010821
+Choose a patch,test_refund.py,raw,1,0,533,2,535,6.1686,0.0891,0,0.0003427
+Choose a patch,test_refund.py,rtk,0,1,812,4,816,8.8845,0.11,0,0.00049358
+Choose a patch,test_refund.py,hemostat,1,0,225,2,227,2.557,0.143,0,0.00014206
+Choose a patch,rates.py,rtk,1,0,167,2,169,1.8079,0.0513,0,0.00010044
+Choose a patch,rates.py,hemostat,0,0,157,2,159,1.7676,0.0255,0,9.82e-05
+Choose a patch,rates.py,raw,1,0,314,2,316,3.4014,0.0156,0,0.00018897
+Choose a patch,check.js,rtk,0,0,329,2,331,3.4869,0.1341,0,0.00019372
+Choose a patch,check.js,hemostat,1,0,163,2,165,1.8336,0.0585,0,0.00010187
+Choose a patch,check.js,raw,0,0,430,2,432,4.3048,0.0406,0,0.00023916
+Choose a patch,settings.c,hemostat,0,0,164,2,166,1.7603,0.0233,0,9.779e-05
+Choose a patch,settings.c,raw,0,0,161,2,163,1.8706,0.012,0,0.00010392
+Choose a patch,settings.c,rtk,0,0,161,2,163,1.7292,0.0513,0,9.607e-05
+Choose a patch,test_header.py,raw,0,0,371,2,373,3.9015,0.0892,0,0.00021675
+Choose a patch,test_header.py,rtk,0,0,151,2,153,1.7328,0.1202,0,9.627e-05
+Choose a patch,test_header.py,hemostat,0,0,206,2,208,2.8128,0.0893,0,0.00015627
+Supply the replacement text,billing.c,hemostat,0,1,401,5,406,4.5861,0.0396,0,0.00025478
+Supply the replacement text,billing.c,raw,0,0,154,3,157,1.8114,0.0111,0,0.00010063
+Supply the replacement text,billing.c,rtk,0,0,154,3,157,1.8864,0.0801,0,0.0001048
+Supply the replacement text,test_refund.py,raw,1,0,515,4,519,6.2798,0.1068,0,0.00034888
+Supply the replacement text,test_refund.py,rtk,1,1,755,6,761,8.312,0.1182,0,0.00046178
+Supply the replacement text,test_refund.py,hemostat,1,0,206,4,210,3.0035,0.1333,0,0.00016686
+Supply the replacement text,rates.py,rtk,0,0,154,2,156,2.2216,0.0454,0,0.00012342
+Supply the replacement text,rates.py,hemostat,0,0,146,4,150,1.8376,0.0282,0,0.00010209
+Supply the replacement text,rates.py,raw,0,0,299,4,303,3.2122,0.0393,0,0.00017846
+Supply the replacement text,check.js,rtk,1,1,1018,4,1022,11.4876,0.1398,0,0.0006382
+Supply the replacement text,check.js,hemostat,1,0,148,2,150,1.6876,0.0577,0,9.376e-05
+Supply the replacement text,check.js,raw,1,0,417,2,419,4.5308,0.1195,0,0.00025171
+Supply the replacement text,settings.c,hemostat,0,0,150,3,153,1.7718,0.0222,0,9.843e-05
+Supply the replacement text,settings.c,raw,0,0,146,3,149,1.6245,0.0116,0,9.025e-05
+Supply the replacement text,settings.c,rtk,0,0,146,3,149,1.6951,0.0508,0,9.417e-05
+Supply the replacement text,test_header.py,raw,1,0,356,3,359,4.1569,0.0879,0,0.00023094
+Supply the replacement text,test_header.py,rtk,0,1,590,5,595,6.5949,0.1188,0,0.00036638
+Supply the replacement text,test_header.py,hemostat,1,0,189,3,192,2.1634,0.1027,0,0.00012019

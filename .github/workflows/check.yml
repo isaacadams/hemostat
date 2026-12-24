@@ -41,3 +41,8 @@ jobs:
           python3 benchmarks/replay.py .blood/reference > "$RUNNER_TEMP/replays"
           test "$(wc -l < "$RUNNER_TEMP/replays")" -eq 75
           python3 tests/corpus.py .blood/reference
+      - name: Validate published AI measurements and scores
+        working-directory: benchmarks/ai
+        run: |
+          python3 report.py choices.jsonl
+          python3 report.py literal.jsonl

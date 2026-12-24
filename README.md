@@ -29,6 +29,12 @@ exit 1 | 13977 bytes | hemostat show dL2RZzjfUHBi
 
 These features overlap with RTK 1.4.0. Differences include shared diagnostic parsers, fewer host integrations, different replay IDs and no equivalent for the RTK plugin runtime, model proxy or delegation engine. See the [95-command migration guide](docs/coverage.md) before switching an automated workflow.
 
+## AI repair tasks
+
+With no answer choices, Qwen3-VL-2B passed 3 of 6 code repairs with Hemostat, 3 with unfiltered output and 2 with RTK. Total usage was 1,261 tokens for Hemostat, 1,906 unfiltered and 2,840 for RTK. The model requested extra context once with Hemostat and three times with RTK. The small sample and low success rates limit what we can conclude.
+
+[See both conditions, all 36 attempts, time and cost assumptions](benchmarks/ai/)
+
 ## Compared with RTK
 
 The demo and comparison below use the [a42b52f build](https://github.com/isaacadams/hemostat/tree/a42b52fac6e292de6e4ebc75a0434a9b00cfca13). See the [follow-up audit](AUDIT.md) for feature gaps, fixes and new performance measurements.
