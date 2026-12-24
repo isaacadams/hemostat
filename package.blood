@@ -1,0 +1,5 @@
+Package {
+    name: "hemostat"
+    version: "0.1.0"
+    entry: "hemostat.main"
+}
