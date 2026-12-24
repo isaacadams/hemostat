@@ -372,16 +372,16 @@ priv fn grouped_log(log: str) -> str {
     let failures = pool()
     let other = pool()
     let pos: u64 = 0
+    let nl = std.text.find_byte_in(log,0,log.len(),10)
     while pos < log.len() {
         let start = pos
-        let nl = std.text.find_byte_in(log,start,log.len(),10)
         pos = nl + 1
         let raw: view str = log[start..line_end(log,start,nl)]
         let repeat: u64 = 1
         while pos < log.len() {
-            let next = std.text.find_byte_in(log,pos,log.len(),10)
-            if raw != log[pos..line_end(log,pos,next)] { break }
-            pos = next + 1
+            nl = std.text.find_byte_in(log,pos,log.len(),10)
+            if raw != log[pos..line_end(log,pos,nl)] { break }
+            pos = nl + 1
             repeat += 1
         }
         let s = safe_line(raw)
