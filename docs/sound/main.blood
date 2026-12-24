@@ -1,0 +1,77 @@
+namespace foley
+
+// Event-synchronized screen effects only. No audio inputs or sample files.
+priv fn sound(mut out: Vec<f32>, ms: u64, duration: u64, start: f32, end: f32, level: f32, attack: u64) {
+    let seed: u64 = 19237 + ms * 113 + duration
+    let filter = audio.CytomicSvf.new_at_sr(start, 0.85f32, 48000.0f32)
+    let length = duration * 48
+    for i in 0..length {
+        let t = i.to_f32() / length.to_f32()
+        if i % 48 == 0 {
+            filter.set_params_at_sr(start + (end - start) * t, 0.85f32, 48000.0f32)
+        }
+        let y = filter.step(.BandPass, audio.rng_bipolar(mut seed))
+        let rise = attack * 48
+        let env = if i < rise { i.to_f32()/rise.to_f32() } else { (length-i).to_f32()/(length-rise).to_f32() }
+        out[ms*48+i] += y * level * env * env
+    }
+}
+
+priv fn key(mut out: Vec<f32>, ms: u64) {
+    sound(mut out,ms,35,7300.0f32,1500.0f32,0.42f32,1)
+    sound(mut out,ms+4,65,950.0f32,250.0f32,0.82f32,3)
+}
+
+priv fn slide(mut out: Vec<f32>, ms: u64) {
+    sound(mut out,ms-340,525,190.0f32,3100.0f32,0.47f32,306)
+    sound(mut out,ms-190,640,430.0f32,46.0f32,1.8f32,196)
+    sound(mut out,ms,500,125.0f32,44.0f32,3.2f32,8)
+}
+
+priv fn film(path: str, platelet: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<f32> = []
+    for _ in 0..1056000 { out.push(0.0f32) }
+    if platelet {
+        sound(mut out,230,980,350.0f32,1400.0f32,0.18f32,630)
+        key(mut out,1230)
+        key(mut out,1320)
+        sound(mut out,1660,630,2100.0f32,270.0f32,0.55f32,41)
+        sound(mut out,5760,985,160.0f32,4800.0f32,0.22f32,645)
+        sound(mut out,6530,918,1600.0f32,180.0f32,0.46f32,560)
+        key(mut out,7340)
+        key(mut out,7660)
+    } else {
+        sound(mut out,0,2570,3200.0f32,70.0f32,0.26f32,843)
+        for i in 0..45 { sound(mut out,41*i+i*i/3,19,4600.0f32,310.0f32,0.16f32,1) }
+        key(mut out,2500)
+        key(mut out,5540)
+        key(mut out,5770)
+        key(mut out,6020)
+        sound(mut out,9750,720,2900.0f32,230.0f32,0.46f32,125)
+        key(mut out,10440)
+    }
+    slide(mut out,4000)
+    for i in 0..20 { key(mut out,4200+i*47+(i*13)%31) }
+    key(mut out,5320)
+    slide(mut out,9000)
+    slide(mut out,12000)
+    sound(mut out,12500,1470,90.0f32,2400.0f32,0.31f32,990)
+    key(mut out,13650)
+    key(mut out,14050)
+    sound(mut out,15790,510,2600.0f32,270.0f32,0.49f32,90)
+    slide(mut out,19000)
+    sound(mut out,19020,2520,250.0f32,43.0f32,1.1f32,74)
+    let peak = 0.001f32
+    for i in 0..out.len() {
+        if out[i] > peak { peak = out[i] }
+        if -out[i] > peak { peak = -out[i] }
+    }
+    for i in 0..out.len() { out[i] *= 0.85f32/peak }
+    let encoded = audio.encode_wav_mono_i16(out.view_of(),48000) ?? return
+    std.sys.Fs.write(path,encoded)?
+}
+
+pub fn main() needs { std.sys.Fs } fails { std.sys.IoError } {
+    film("platelet.wav",true)?
+    film("hemostat.wav",false)?
+}

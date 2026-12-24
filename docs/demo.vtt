@@ -1,19 +1,23 @@
 WEBVTT
 
-00:00.100 --> 00:04.820
-One test failed. Does your coding agent need a thousand lines of passing tests?
+00:00.000 --> 00:04.000
+One failed test in 5,004 lines.
 
-00:04.820 --> 00:10.180
-Hemostat runs the command and shows the failure, the file, and the exit code.
+00:04.000 --> 00:09.000
+Hemostat shows the failing test, the error
+and the source line in a short preview.
 
-00:10.180 --> 00:15.950
-Need more context? Read the original lines from disk without rerunning the tests.
+00:09.000 --> 00:12.000
+Read the surrounding lines from the saved log
+without running the tests again.
 
-00:15.950 --> 00:22.450
-Across ten logs, Hemostat returned seven hundred and four tokens. Raw output took over ninety thousand.
+00:12.000 --> 00:16.000
+One synthetic test log, 45,030 tokens.
+RTK (Rust) err kept two clues in 43 tokens.
+Test kept none in 72. Summary kept one in 61.
 
-00:22.450 --> 00:28.780
-RTK's error filter kept two more diagnostic details, but used over twelve thousand tokens.
+00:16.000 --> 00:19.000
+Hemostat (Blood) kept all three clues in 89 tokens.
 
-00:28.780 --> 00:31.900
-Hemostat. Built with Blood.
+00:19.000 --> 00:22.000
+Hemostat · github.com/isaacadams/hemostat

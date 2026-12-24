@@ -29,7 +29,7 @@ Each cell below reports tokens / literal matches. The warning case accounts for 
 
 ## Method
 
-Eight synthetic cases plus captured GCC and Python unittest failures. The video opens with a separate synthetic demo. Each wrapper received the same command replaying each fixture on stdout with its original status. All ten cases preserved exit status in the first measured trial. This tests generic wrapper modes. Native framework integrations may behave differently.
+Eight synthetic cases plus captured GCC and Python unittest failures. The video follows the fail2500 case throughout. Each wrapper received the same command replaying each fixture on stdout with its original status. All ten cases preserved exit status in the first measured trial. This tests generic wrapper modes. Native framework integrations may behave differently.
 
 The tokenizer is js-tiktoken 1.0.21 with o200k_base. Totals use the first measured trial per case, stdout followed by stderr, including replay IDs. Token counts may vary with IDs and file paths. The markers are hand-selected substrings. Equivalent wording can fail this check. The fixtures were available during development and informed the handling of stack locations and resource failures. These are regression measurements, not a blind evaluation. Subsequent retrieval, agent accuracy, API billing and stream interleaving are outside this test.
 
@@ -52,3 +52,27 @@ taskset -c 2 python3 logs.py
 node tokens.cjs >tokens.jsonl
 python3 stats.py
 ```
+
+## Video example
+
+The video uses the first measured reply from the synthetic fail2500 case. The three literal checks are `checkout.test.ts`, `expected 200 got 503` and `checkout.ts:37`. RTK (Rust) in err mode returned 43 tokens and retained the latter two. Hemostat (Blood) returned 89 and retained all three. See the full ten-log results above for cases where RTK kept more details.
+
+Run from the repository root after building Hemostat. The following extracts the original 5,004 lines and replays the failing exit code. A fresh log ID can change the token count.
+
+```sh
+scratch=$(mktemp -d)
+cp hemostat "$scratch/"
+python3 - "$scratch/input.txt" <<'PY'
+import json, sys
+from pathlib import Path
+with open("benchmarks/logs.jsonl") as f:
+    row = next(r for r in map(json.loads, f) if r["case"] == "fail2500" and r["tool"] == "raw" and r["trial"] == 0)
+Path(sys.argv[1]).write_text(row["output"])
+PY
+cd "$scratch"
+printf '%s\n' '#!/bin/sh' 'cat input.txt' 'exit "$1"' > replay
+chmod +x replay
+./hemostat run -- ./replay 1
+```
+
+Use the printed ID with `./hemostat show ID --lines 2500:2504`.

@@ -6,13 +6,13 @@ One test fails. Your coding agent gets a thousand lines of passing tests just to
 
 [![Watch the Hemostat demo](docs/demo.gif)](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4)
 
-[Watch the narrated demo · 32 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Run the synthetic test shown in the video](demo.sh) · [Transcript](docs/demo.vtt)
+[Watch the demo · 22 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Reproduce the video example](benchmarks/README.md#video-example) · [Sound effects in Blood](docs/sound/)
 
 ```sh
 hemostat run -- npm test
 ```
 
-The included synthetic demo produces 1,003 lines and 13,977 bytes. Hemostat returns three lines plus a replay command. The log ID changes on every run.
+The separate `./demo.sh` example produces 1,003 lines and 13,977 bytes. Hemostat returns three lines plus a replay command. The log ID changes on every run.
 
 ```text
 1001 | AssertionError: expected 200, got 503
