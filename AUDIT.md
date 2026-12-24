@@ -1,5 +1,7 @@
 # Hemostat and RTK 1.4.0
 
+> **Historical audit.** The findings below describe earlier revisions. For current command coverage, stdin and limits, see [native filters](docs/filters.md), [usage and hooks](docs/usage.md) and [declarative filters](filters/README.md).
+
 Hemostat wraps an explicit noninteractive command and stores combined output for exact replay, line ranges and literal searches. RTK also provides command-specific parsers, shell integration, piped input workflows and usage accounting. Hemostat lacks automatic rewriting and savings tracking. Child stdin is disconnected. Logs require manual cleanup and can contain secrets.
 
 ## What the upstream tests exposed

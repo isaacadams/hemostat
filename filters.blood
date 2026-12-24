@@ -1,0 +1,571 @@
+namespace hemostat
+
+// Match exact command words, including the stdin-only names used by pipe.
+// Never assemble a shell command from user operands.
+priv fn member(word: str, words: str) -> bool {
+    !word.is_empty() && !word.contains(" ") && words.contains(" $word ")
+}
+
+pub fn filter_mode(args: Vec<str>, first: u64) -> str {
+    let cmd = std.path.file_name(args[first]) ?? "unknown"
+    let sub = if first + 1 < args.len() { args[first+1].clone() } else { "" }
+    if cmd == "gt" { return "raw" }
+    if cmd == "ast-grep" { return "ast" }
+    if cmd == "php" {
+        if sub.contains("phpunit") || sub.contains("pest") { return "test" }
+        if sub == "-l" { return "lint" }
+        return "raw"
+    }
+    if cmd == "phpt" { return "test" }
+    if cmd == "prisma" { return "build" }
+    if member(cmd, " wc head tail sort uniq cut tr ") { return "raw" }
+    if member(cmd, " read smart log json summary test err ") { return cmd }
+    if cmd == "env" && first == 1 && (args[0] == "filter" || args[0] == "pipe") { return "env" }
+    if cmd == "git" || cmd == "jj" {
+        for i in first+1..args.len() {
+            if member(args[i], " --porcelain --porcelain=v1 --porcelain=v2 -z --numstat --name-only --name-status --stat --raw --format --pretty --oneline --short ") || args[i].starts_with("--format=") || args[i].starts_with("--pretty=") { return "raw" }
+        }
+        for i in first+1..args.len() {
+            if member(args[i]," diff show status log ") { return "git-${args[i]}" }
+        }
+        return "raw"
+    }
+    if member(cmd, " git-log git-diff git-status git-show ") { return cmd }
+    if cmd == "diff" { return "git-diff" }
+    if member(cmd, " grep rg ag ") {
+        for i in first+1..args.len() {
+            if member(args[i]," -Z -z -c -o -L -l --json --count --only-matching --null --files ") { return "raw" }
+        }
+        return "grep"
+    }
+    if member(cmd, " find fd ls tree ") { return "find" }
+    if member(cmd, " docker kubectl oc ") {
+        if sub == "logs" { return "log" }
+        if sub == "get" || sub == "ps" { return "table" }
+        if sub == "build" { return "build" }
+        return "raw"
+    }
+    if member(cmd, " gh glab aws curl wget psql ") { return "table" }
+    if member(cmd, " npx bunx uv uvx pnpm yarn npm python python3 bundle ") {
+        for i in first+1..args.len() {
+            if member(args[i], " pytest vitest playwright jest mocha test test:unit rspec ") { return "test" }
+            if member(args[i], " lint eslint prettier ruff tsc mypy pyright biome ") { return "lint" }
+            if member(args[i], " install add ci update build run ") { continue }
+            if member(args[i], " list ls outdated ") { return "table" }
+        }
+        if cmd.starts_with("python") { return "generic" }
+        return "build"
+    }
+    if member(cmd, " pytest vitest jest playwright mocha ctest junit rspec rake rails phpunit pest paratest php-test cargo-test go-test nextest ") { return "test" }
+    if member(cmd, " cargo go bun dotnet deno ") {
+        if member(sub, " test nextest bench ") || (cmd == "cargo" && sub.is_empty()) { return "test" }
+        if member(sub, " check lint clippy vet fmt format ") { return "lint" }
+        return "build"
+    }
+    if member(cmd, " tsc mypy ruff ruff-check ruff-format sqlfluff sqlfluff-lint prettier eslint biome golangci-lint phpstan pint ecs rubocop black flake8 pyright basedpyright oxlint shellcheck pylint stylelint ") { return "lint" }
+    if member(cmd, " make cmake ninja go-build gradle gradlew mvn mvnw mvnd sbt scala xcodebuild swift gcc g++ clang clang++ pip pip3 composer brew mix pnpm-install npm-install next ng nix terraform ") { return "build" }
+    "generic"
+}
+
+priv fn safe_line(raw: str) -> str {
+    // Remove terminal escapes before classifying and bound line cost.
+    if raw.contains("\x1b") || raw.len() > 500 { return excerpt(raw) }
+    raw.trim()
+}
+
+priv fn is_total(s: str) -> bool {
+    s.starts_with("test result:") || s.starts_with("tests:") || s.starts_with("tests run:") ||
+    s.starts_with("test suites:") || s.starts_with("test files") || s.starts_with("ran ") ||
+    s.starts_with("found ") || s.starts_with("build success") || s.starts_with("build failed") ||
+    s.starts_with("[info] build") || s.starts_with("[info] tests run:") ||
+    s.contains(" tests completed") || s.contains(" tests passed") || s.contains(" tests failed") ||
+    s.contains(" passed in ") || s.contains(" failed in ") || s.contains(" passed, ") ||
+    s.contains(" failed, ") || s.contains(" passed | ") || s.contains(" failed | ") ||
+    s.ends_with(" pass") || s.ends_with(" fail") || s.ends_with(" skip") || s.ends_with(" todo") ||
+    s.starts_with("ok (") || s.starts_with("finished ") || s.starts_with("success:")
+}
+
+priv fn test_marker(s: str) -> bool {
+    s.starts_with("fail ") || s.starts_with("failed ") || s.starts_with("--- fail:") ||
+    s.starts_with("✗") || s.starts_with("× ") || s.starts_with("✘") ||
+    s.ends_with(" failed") || s.contains("=> ./") || s.contains(" (failed)") ||
+    s.contains(" (timeout)") || s.contains(" (not run)") || s.starts_with("---- ") ||
+    s.contains("***failed") || s.contains("***timeout") || s.starts_with("error at ") ||
+    s.starts_with("error collecting") || s.starts_with("thread '") ||
+    s.starts_with("____") && s.contains("test")
+}
+
+priv fn detail(s: str) -> bool {
+    s.starts_with("e   ") || s.starts_with("e  ") || s.starts_with("> ") ||
+    s.starts_with("assert ") || s.starts_with("caused by:") || s.starts_with("reason:") ||
+    s.starts_with("left:") || s.starts_with("right:") || s.starts_with("help:") ||
+    s.starts_with("note:") || s.starts_with("missing:") || s.starts_with("unable to ") ||
+    s.starts_with("expected ") || s.starts_with("received ") || s.starts_with("got:") ||
+    s.starts_with("want:") || s.starts_with("actual ") || s.starts_with("file \"") ||
+    s.starts_with("-->") || s.contains(".py:") || s.contains(".go:") ||
+    s.starts_with("[warn]") || s.starts_with("[error]") || s.starts_with("npm err!") ||
+    s.starts_with("make: ***") || s.starts_with("what went wrong:") || s.starts_with("* what went wrong:") ||
+    s.contains("not found") || s.contains("cannot find") || s.contains("no such file") ||
+    s.contains("undefined reference") || s.contains("could not ") || s.contains("unresolved reference") ||
+    s.starts_with("err_pnpm_") || s.starts_with("err!") || s.contains("mismatch")
+}
+
+// Keep failure headers, causes, and totals in separate bounded pools. A long
+// stack trace on the first failure cannot exhaust the pool for later tests.
+priv struct Pool {
+    rows: Vec<str>
+    counts: Vec<u64>
+    dropped: u64
+}
+
+priv fn pool() -> Pool { Pool { rows: [], counts: [], dropped: 0 } }
+
+priv fn add_row(mut p: Pool, text: str, limit: u64) {
+    if text.is_empty() { return }
+    for i in 0..p.rows.len() {
+        if p.rows[i] == text {
+            p.counts[i] += 1
+            return
+        }
+    }
+    if p.rows.len() >= limit { p.dropped += 1; return }
+    p.rows.push(text.clone())
+    p.counts.push(1)
+}
+
+priv fn flush_pool(mut out: str, p: Pool) {
+    for i in 0..p.rows.len() {
+        if p.counts[i] > 1 { out.push("[x${p.counts[i]}] ") }
+        out.push(p.rows[i])
+        out.push("\n")
+    }
+    if p.dropped > 0 { out.push("[+${p.dropped} omitted]\n") }
+}
+
+priv fn diagnostics(mode: str, log: str) -> str {
+    let ids = pool()
+    let causes = pool()
+    let hints = pool()
+    let totals = pool()
+    let pos: u64 = 0
+    let stack = false
+    let code_budget: u64 = 0
+    let skipped_capture = false
+    let captured_summary = ""
+    let pass_count: u64 = 0
+    while pos < log.len() {
+        let start = pos
+        let nl = std.text.find_byte_in(log, start, log.len(), 10)
+        pos = nl + 1
+        let raw: view str = log[start..line_end(log,start,nl)]
+        if raw.is_empty() { continue }
+        if code_budget > 0 {
+            code_budget -= 1
+            if source_excerpt(raw) || (raw.starts_with(" ") && !raw.trim().starts_with("|")) {
+                add_row(mut causes, excerpt(raw), 32)
+                continue
+            }
+        }
+        if source_excerpt(raw) { continue }
+        if raw.starts_with("PASS ") || raw.starts_with("✓ ") || raw.ends_with(" ... ok") || raw.ends_with(" PASSED") || raw.starts_with("ok  ") {
+            pass_count += 1
+            continue
+        }
+        let text = safe_line(raw).trim()
+        if text.is_empty() { continue }
+        let s = std.text.ascii_lower_str(text)
+        if s.starts_with("---") && s.contains("captured ") { skipped_capture = true; continue }
+        if s.starts_with("===") || s.starts_with("___") { skipped_capture = false }
+        if skipped_capture {
+            if is_total(s) { captured_summary = text.clone() }
+            continue
+        }
+        if is_total(s) || s.ends_with(" passed") || s.ends_with(" tests") || s == "build complete" || s.starts_with("ok ") { add_row(mut totals, text, 10); continue }
+        if test_marker(s) { add_row(mut ids, text, 32); stack = true; continue }
+        if s.starts_with("at ") {
+            if stack && !s.contains("node_modules/") && !s.contains("org.junit.") {
+                add_row(mut hints, text, 8)
+                stack = false
+            }
+            continue
+        }
+        if s.starts_with("===") || s.starts_with("___") || s.starts_with("collecting ") { continue }
+        if mode != "test" && (s.contains(": error:") || s.contains(": fatal error:") || s.contains("error ts") || s.starts_with("-->")) { code_budget = 2 }
+        let rank = priority(s)
+        if rank == 1 || s.starts_with("warning") || s.contains("[warning]") || s.starts_with("[warn]") {
+            if mode != "err" { add_row(mut hints, text, 8) }
+        } else if rank == 2 || detail(s) || (mode == "lint" && (s.contains(":") || s.contains("  "))) {
+            add_row(mut causes, text, 32)
+            stack = true
+        }
+    }
+    let out = ""
+    flush_pool(mut out, ids)
+    flush_pool(mut out, causes)
+    flush_pool(mut out, hints)
+    if !captured_summary.is_empty() && totals.rows.is_empty() { add_row(mut totals,captured_summary,10) }
+    flush_pool(mut out, totals)
+    if pass_count > 0 && totals.rows.is_empty() { out.push("$pass_count passing records\n") }
+    if out.is_empty() { return preview(log) }
+    out
+}
+
+pub fn render_filter(mode: str, log: str) -> str {
+    if mode == "raw" || log.is_empty() { return log.clone() }
+    if mode == "generic" { return preview(log) }
+    if mode == "env" { return outline(log,mode) }
+    let left = std.text.trim_start_view(log)
+    if mode == "json" || left.starts_with("{") || left.starts_with("[") {
+        if mode == "lint" || mode == "test" || mode == "build" || mode == "table" || mode == "ast" {
+            let report = json_report(log) ?? ""
+            if !report.is_empty() && report.len() <= log.len() { return report }
+        }
+        if mode == "json" || mode == "table" {
+            let c = std.json.Cursor.new(log)
+            if (try c.next_doc()) is .Ok(.Some(_)) && c.at_end() {
+                let compact = compact_json(log)
+                if compact.len() <= log.len() { return compact }
+            }
+            return log.clone()
+        }
+    }
+    let body = if mode.starts_with("git-") { git_rows(mode,log) }
+        else if mode == "grep" || mode == "find" || mode == "ast" { path_rows(if mode == "ast" { "grep" } else { mode.clone() },log) }
+        else if mode == "log" { grouped_log(log) }
+        else if member(mode," read smart summary table ") { outline(log,mode) }
+        else { diagnostics(mode, log) }
+    if body.is_empty() || body.len() > log.len() { return log.clone() }
+    body
+}
+
+// Collapse adjacent path prefixes while preserving order. Unrecognized grep
+// records stay visible, including errors and context lines.
+priv fn path_rows(mode: str, log: str) -> str {
+    let pos: u64 = 0
+    let last = ""
+    let out = ""
+    let rows: u64 = 0
+    while pos < log.len() {
+        let begin = pos
+        let nl = std.text.find_byte_in(log, begin, log.len(), 10)
+        pos = nl + 1
+        let line: view str = log[begin..line_end(log,begin,nl)]
+        if line.is_empty() { continue }
+        rows += 1
+        if rows > 120 { continue }
+        let pivot: u64 = 0
+        if mode == "grep" {
+            let drive = line.len() > 2 && line.byte(1) == 58 && (line.byte(2) == 47 || line.byte(2) == 92)
+            let colon = std.text.find_byte_in(line, if drive { 2 } else { 0 }, line.len(), 58)
+            if colon < line.len() {
+                let next = std.text.find_byte_in(line, colon+1, line.len(), 58)
+                if next < line.len() && (std.num.parse_u64(line[colon+1..next]) ?? 0) > 0 { pivot = colon }
+            }
+        } else {
+            let idx = line.len()
+            while idx > 0 && line.byte(idx-1) != 47 { idx -= 1 }
+            if idx > 1 { pivot = idx-1 }
+        }
+        if pivot == 0 { out.push(line); out.push("\n"); last = ""; continue }
+        let key: view str = line[0..pivot]
+        if key != last { out.push(key); out.push(":\n"); last = key.to_owned() }
+        out.push("  ")
+        out.push(line[pivot+1..line.len()])
+        out.push("\n")
+    }
+    if rows > 120 { out.push("[+${rows-120} omitted]\n") }
+    out
+}
+
+priv fn git_rows(mode: str, log: str) -> str {
+    let pos: u64 = 0
+    let out = ""
+    let commit = ""
+    let count: u64 = 0
+    let section = "?"
+    while pos < log.len() {
+        let begin = pos
+        let nl = std.text.find_byte_in(log, begin, log.len(), 10)
+        pos = nl + 1
+        let line: view str = log[begin..line_end(log,begin,nl)]
+        let t = line.trim()
+        if t.is_empty() { continue }
+        let row = ""
+        if mode == "git-log" {
+            if t.starts_with("commit ") && t.len() >= 14 {
+                commit = t[7..t.floor_char_boundary(14)].clone()
+                continue
+            }
+            if !commit.is_empty() {
+                if !line.starts_with("    ") { continue }
+                row = "$commit $t"
+                commit = ""
+            } else if !line.starts_with("    ") { row = t.clone() }
+        } else if mode == "git-status" {
+            if t.starts_with("Changes to be committed") { section = "staged"; continue }
+            if t.starts_with("Changes not staged") { section = "changed"; continue }
+            if t.starts_with("Untracked files:") { section = "new"; continue }
+            if t.starts_with("(use ") || t.starts_with("no changes added") { continue }
+            if t.starts_with("On branch ") { row = "## ${t[10..t.len()]}" }
+            else if line.starts_with("\t") { row = "$section $t" }
+            else { row = line.to_owned() }
+        } else {
+            if line.starts_with("index ") || line.starts_with("--- a/") || line.starts_with("+++ b/") || line.starts_with(" ") { continue }
+            if line.starts_with("diff --git ") {
+                let at = line.find(" b/") ?? 0
+                row = if at > 0 { "file ${line[at+3..line.len()]}" } else { line.to_owned() }
+            } else { row = line.to_owned() }
+        }
+        if row.is_empty() { continue }
+        count += 1
+        if count <= 200 { out.push(row); out.push("\n") }
+    }
+    if count > 200 { out.push("[+${count-200} omitted]\n") }
+    out
+}
+
+priv fn outline(log: str, mode: str) -> str {
+    let out = ""
+    let pos: u64 = 0
+    let n: u64 = 0
+    let skipped: u64 = 0
+    let block = false
+    while pos < log.len() {
+        let begin = pos
+        let nl = std.text.find_byte_in(log, begin, log.len(), 10)
+        pos = nl + 1
+        let line: view str = log[begin..line_end(log,begin,nl)]
+        let t = line.trim()
+        if t.is_empty() { continue }
+        if mode == "env" {
+            let eq = t.find("=") ?? 0
+            if eq > 0 { out.push(t[0..eq]); out.push("\n") }
+            continue
+        }
+        if mode == "read" || mode == "smart" {
+            if t.starts_with("/*") { block = true }
+            if block { if t.contains("*/") { block = false }; continue }
+            if t.starts_with("//") || t.starts_with("# ") || t.starts_with("-- ") { continue }
+            if mode == "smart" && !t.starts_with("pub ") && !t.starts_with("priv ") && !t.starts_with("class ") && !t.starts_with("fn ") && !t.starts_with("def ") && !t.starts_with("function ") && !t.starts_with("export ") && !t.starts_with("func ") && !t.starts_with("async ") && !t.starts_with("struct ") && !t.starts_with("type ") && !t.starts_with("interface ") && !t.starts_with("impl ") && !t.starts_with("const ") { continue }
+        }
+        n += 1
+        if n > 60 && (mode == "table" || mode == "summary") && priority(t) != 2 { skipped += 1; continue }
+        if mode == "table" || mode == "summary" {
+            let prev = true
+            for c in t.chars() {
+                let space = c == 32 || c == 9
+                if !space { std.text.push_char(mut out, c) } else if !prev { out.push(" ") }
+                prev = space
+            }
+        } else { out.push(line) }
+        out.push("\n")
+    }
+    if skipped > 0 { out.push("[+$skipped omitted]\n") }
+    out
+}
+
+priv fn grouped_log(log: str) -> str {
+    let failures = pool()
+    let other = pool()
+    let pos: u64 = 0
+    while pos < log.len() {
+        let start = pos
+        let nl = std.text.find_byte_in(log,start,log.len(),10)
+        pos = nl + 1
+        let s = safe_line(log[start..line_end(log,start,nl)])
+        if priority(s) > 0 { add_row(mut failures,s,24) }
+        else { add_row(mut other,s,12) }
+    }
+    let out = ""
+    flush_pool(mut out,failures)
+    flush_pool(mut out,other)
+    out
+}
+
+priv fn field_text(c: std.json.Cursor, key: str) -> str {
+    c.str_or(key,"") ?? ""
+}
+
+priv fn field_num(c: std.json.Cursor, key: str) -> u64 {
+    c.u64_or(key,0) ?? 0
+}
+
+priv fn first_line(text: str) -> str {
+    let stop = std.text.find_byte_in(text,0,text.len(),10)
+    excerpt(text[0..stop])
+}
+
+// Walk bounded JSON child cursors instead of materializing each reporter tree.
+// Only descend into known containers, avoiding arbitrary fixture metadata.
+priv fn findings(c: std.json.Cursor, parent: str, depth: u64, mut rows: Pool) fails { std.json.Bad } {
+    if depth > 14 { return }
+    let iter = c
+    if c.kind()? is .Array {
+        while iter.next_elem()? is .Some(item) {
+            findings(item,parent,depth+1,mut rows)?
+        }
+        return
+    }
+    if !(c.kind()? is .Object) { return }
+    let label = parent.clone()
+    for key in ["filename","filepath","filePath","file","title","fullName"] {
+        let name = field_text(c,key)
+        if !name.is_empty() { label = excerpt(name) }
+    }
+    if (try c.field("range")) is .Ok(span) {
+        let matched = field_text(c,"text")
+        if !matched.is_empty() {
+            if (try span.field("start")) is .Ok(at) {
+                let line = field_num(at,"line")
+                if line < std.u64.MAX {
+                    add_row(mut rows,"$label:${line+1} ${first_line(matched)}",48)
+                    return
+                }
+            }
+        }
+    }
+    if field_text(c,"reason") == "compiler-message" {
+        let compiler = c.field("message")?
+        let rendered = field_text(compiler,"rendered")
+        if !rendered.is_empty() {
+            add_row(mut rows,diagnostics("build",rendered).trim(),48)
+        } else { add_row(mut rows,field_text(compiler,"message"),48) }
+        return
+    }
+    let status = field_text(c,"status")
+    if status == "passed" || status == "expected" { return }
+    if !label.is_empty() && (status == "failed" || status == "unexpected" || status == "timedOut") {
+        add_row(mut rows,"$status $label",48)
+    }
+    let line = field_num(c,"line")
+    if line == 0 { line = field_num(c,"start_line_no") }
+    if (try c.field("location")) is .Ok(loc) {
+        line = field_num(loc,"row")
+        if line == 0 { line = field_num(loc,"line") }
+    }
+    if (try c.field("Pos")) is .Ok(loc) {
+        line = field_num(loc,"Line")
+        label = field_text(loc,"Filename")
+    }
+    let message = field_text(c,"message")
+    if message.is_empty() { message = field_text(c,"description") }
+    if message.is_empty() { message = field_text(c,"Text") }
+    let rule = field_text(c,"code")
+    if rule.is_empty() { rule = field_text(c,"FromLinter") }
+    if rule.is_empty() { rule = field_text(c,"ruleId") }
+    if !message.is_empty() && (line > 0 || !label.is_empty() || !rule.is_empty()) {
+        let site = if line > 0 { "$label:$line" } else { label.clone() }
+        add_row(mut rows,"$site $rule ${first_line(message)}",48)
+    }
+    if (try c.field("failureMessages")) is .Ok(msgs) {
+        if (try msgs.index(0)) is .Ok(first) {
+            add_row(mut rows,first_line(first.as_str() ?? ""),48)
+        }
+    }
+    while iter.next_field()? is .Some(f) {
+        let key = std.text.from_utf8_lossy(f.key_raw)
+        if depth == 0 && f.value.kind()? is .Object && !field_text(f.value,"latest").is_empty() {
+            add_row(mut rows,"$key ${field_text(f.value,"current")} -> ${field_text(f.value,"latest")}",48)
+        } else if key == "files" && f.value.kind()? is .Object {
+            let files = f.value
+            while files.next_field()? is .Some(file) {
+                findings(file.value,excerpt(std.text.from_utf8_lossy(file.key_raw)),depth+1,mut rows)?
+            }
+        } else if member(key," results assertionResults testResults suites specs tests error errors messages violations Issues issues files ") {
+            findings(f.value,label,depth+1,mut rows)?
+        }
+    }
+}
+
+priv fn json_report(log: str) -> str fails { std.json.Bad } {
+    let cursor = std.json.Cursor.new(log)
+    let rows = pool()
+    let out = ""
+    let passed: u64 = 0
+    let failed: u64 = 0
+    let skipped: u64 = 0
+    let events = false
+    while cursor.next_doc()? is .Some(c) {
+        let action = field_text(c,"Action")
+        if !action.is_empty() {
+            events = true
+            let test_name = field_text(c,"Test")
+            if action == "pass" && !test_name.is_empty() { passed += 1 }
+            if action == "skip" && !test_name.is_empty() { skipped += 1 }
+            if action == "fail" || action == "build-fail" {
+                if !test_name.is_empty() { failed += 1 }
+                add_row(mut rows,"FAIL ${field_text(c,"Package")} $test_name",48)
+            }
+            let msg = field_text(c,"Output")
+            if msg.contains(".go:") || action == "build-output" || field_text(c,"OutputType") == "error" {
+                add_row(mut rows,first_line(msg.trim()),48)
+            }
+            continue
+        }
+        if field_num(c,"numTotalTests") > 0 {
+            out.push("${field_num(c,"numPassedTests")} passed, ${field_num(c,"numFailedTests")} failed, ${field_num(c,"numPendingTests")} pending\n")
+        }
+        if (try c.field("stats")) is .Ok(stats) {
+            if (try stats.field("unexpected")) is .Ok(_) {
+                out.push("${field_num(stats,"expected")} expected, ${field_num(stats,"unexpected")} unexpected, ${field_num(stats,"skipped")} skipped\n")
+            }
+        }
+        findings(c,"",0,mut rows)?
+    }
+    if events { out.push("$passed passed, $failed failed, $skipped skipped\n") }
+    flush_pool(mut out,rows)
+    out
+}
+
+priv fn compact_json(log: str) -> str {
+    let out = ""
+    let quoted = false
+    let escaped = false
+    for ch in log.chars() {
+        if !quoted && (ch == 9 || ch == 10 || ch == 13 || ch == 32) { continue }
+        std.text.push_char(mut out,ch)
+        if escaped { escaped = false }
+        else if ch == 92 { escaped = true }
+        else if ch == 34 { quoted = !quoted }
+    }
+    out.push("\n")
+    out
+}
+
+test "runner keeps totals after many passing tests" {
+    let body = render_filter("test","PASS a\nPASS b\nPASS c\nFAIL pay\nExpected: 9\nReceived: 2\n  at foo.ts:1\n3 passed, 1 failed\n")
+    assert body.contains("FAIL pay") && body.contains("Expected: 9")
+    assert body.contains("at foo.ts:1") && body.contains("3 passed, 1 failed")
+    assert !body.contains("PASS a")
+}
+
+test "branch and paths preserved" {
+    let status = render_filter("git-status","On branch main\nChanges to be committed:\n  (use git reset)\n\tmodified:   hello world.txt\n")
+    assert status.contains("## main")
+    assert status.contains("staged modified:   hello world.txt")
+    let files = render_filter("grep","src/checkout/test.ts:1:first\nsrc/checkout/test.ts:2:second\n")
+    assert files.contains("1:first") && files.contains("2:second")
+}
+
+test "JSON strings keep embedded whitespace" {
+    let body = render_filter("json","{  \"key\": \"two  spaces\" }\n")
+    assert body == "{\"key\":\"two  spaces\"}\n"
+}
+
+test "counts repeated failures" {
+    let body = render_filter("log","Error: disk\nError: disk\nError: disk\n")
+    assert body == "[x3] Error: disk\n"
+}
+
+test "source context survives compilation errors" {
+    let raw = "building project\ncompiling\nfile.c:7:4: error: undeclared symbol\n  7 | int n = missing;\n    |         ^^^^^^^\n"
+    let result = render_filter("build", raw)
+    assert result.contains("int n = missing;") && result.contains("file.c:7:4")
+    assert !result.contains("building project")
+}
+
+test "structured ESLint source path and code" {
+    let raw = r#"[{"filePath":"index.js","messages":[{"line":4,"ruleId":"no-undef","message":"unknown name"}]}]"#
+    let out = render_filter("lint", raw)
+    assert out == "index.js:4 no-undef unknown name\n"
+}

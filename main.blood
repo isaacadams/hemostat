@@ -2,6 +2,18 @@ namespace hemostat
 
 priv const HELP: str = """
 hemostat run [--] COMMAND [ARG ...]    Capture stdout + stderr and return the command's exit code
+hemostat COMMAND [ARG ...]             Direct filters, e.g. git diff, pytest, wc -l
+hemostat proxy|bypass [--] COMMAND ...  Inherit streams without recording output
+hemostat filter COMMAND [ARG ...]      Filter stdin without executing COMMAND
+hemostat pipe FILTER                   Named stdin filter, e.g. git-diff, go-test
+hemostat test|err|summary COMMAND ...   Explicit test, error or summary mode
+hemostat read|smart|log|json [FILE]    Filter a file or stdin
+hemostat gain [--json] [ID]            Show local usage
+hemostat recall [ID] [--full]          Recover a recent log
+hemostat history                       List captured runs
+hemostat rewrite COMMAND               Inspect a shell rewrite
+hemostat hook                          Handle PreToolUse JSON on stdin
+hemostat init [bash|zsh|claude|codex|trae]         Show integration instructions
 hemostat show ID                       Replay the original bytes
 hemostat show ID --lines START:END     Read an inclusive range (1-based)
 hemostat search ID TEXT                Find literal text and print matching lines
@@ -23,7 +35,7 @@ printf '%s\n' "${file##*/}"
 exec "$@" >"$file" 2>&1
 "#
 
-priv fn valid_id(id: str) -> bool {
+pub fn valid_id(id: str) -> bool {
     if id.len() != 12 { return false }
     for c in id.chars() {
         if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
@@ -34,7 +46,7 @@ priv fn valid_id(id: str) -> bool {
 }
 
 // 0 = ordinary, 1 = warning, 2 = failure. A short line cannot match.
-priv fn priority(line: str) -> u8 {
+pub fn priority(line: str) -> u8 {
     if line.len() < 4 { return 0 }
     let s = std.text.ascii_lower_str(line)
     if s.contains("error") || s.contains("fail") || s.contains("panic") ||
@@ -48,7 +60,7 @@ priv fn priority(line: str) -> u8 {
     if s.contains("warning:") { 1 } else { 0 }
 }
 
-priv fn excerpt(line: str) -> str {
+pub fn excerpt(line: str) -> str {
     let end = line.floor_char_boundary(std.num.min(line.len(), 200))
     let s = ""
     let escape = false
@@ -77,20 +89,20 @@ priv struct Entry {
 }
 
 // Walk LF boundaries without allocating a vector proportional to line count.
-priv fn line_end(log: str, start: u64, nl: u64) -> u64 {
+pub fn line_end(log: str, start: u64, nl: u64) -> u64 {
     if nl > start && log.byte(nl - 1) == 13 { nl - 1 } else { nl }
 }
 
 // Numbered source excerpts often repeat words such as "error" in test code.
 // Keep them accessible in the full log without crowding out the actual failure.
-priv fn source_excerpt(line: str) -> bool {
+pub fn source_excerpt(line: str) -> bool {
     let s = std.text.trim_start_view(line)
     let i: u64 = 0
     while i < s.len() && s.byte(i) >= 48 && s.byte(i) <= 57 { i += 1 }
     i > 0 && i + 2 < s.len() && s.byte(i) == 32 && s.byte(i+1) == 124 && s.byte(i+2) == 32
 }
 
-priv fn preview(log: str) -> str {
+pub fn preview(log: str) -> str {
     let n = log.len()
     if n == 0 { return "" }
     let count = std.bytes.count_byte(log, 10) + (if log.byte(n-1) == 10 { 0u64 } else { 1u64 })
@@ -108,7 +120,7 @@ priv fn preview(log: str) -> str {
         pos = nl + 1
         number += 1
         let early = number + 3 <= count
-        if early && important >= 8 { limited = true; continue }
+        if early && important >= 32 { limited = true; continue }
         let line: view str = log[start..line_end(log,start,nl)]
         if early && line.len() < 4 { previous = 0; previous_end = previous_start; continue }
         // Adjacent identical lines have the same diagnostic and excerpt.
@@ -117,7 +129,7 @@ priv fn preview(log: str) -> str {
         previous_start = start
         previous_end = line_end(log,start,nl)
         let kind = if early { priority(line) } else { 2u8 }
-        if early && kind == 2 && source_excerpt(line) { kind = 1 }
+        if early && (previous == 2 || kind == 2) && source_excerpt(line) { kind = 1 }
         let prior = previous
         previous = kind
         if kind == 0 && prior != 0 {
@@ -135,9 +147,8 @@ priv fn preview(log: str) -> str {
             if entries[i].secondary { last_secondary = i }
         }
         if duplicate { continue }
-        if early && entries.len() == 8 {
+        if early && entries.len() >= 8 && last_secondary < entries.len() {
             // A later failure takes precedence over a warning or source echo.
-            if last_secondary == entries.len() { continue }
             limited = true
             let _ = entries.remove(last_secondary) ?? continue
         }
@@ -146,7 +157,7 @@ priv fn preview(log: str) -> str {
     }
     let out = ""
     for item in entries { out.push("${item.number} | ${item.text}\n") }
-    if limited { out.push("[preview capped at 8 early excerpts; inspect the saved log for more]\n") }
+    if limited { out.push("[preview capped at 8 warnings or 32 early failure excerpts; inspect the saved log for more]\n") }
     out
 }
 
@@ -167,13 +178,15 @@ test "path traversal refused" {
     assert valid_id("Z9994g7GHklF")
 }
 
-priv fn problem(msg: str) -> u8 needs { std.sys.Stdio } {
+pub fn problem(msg: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("hemostat: $msg")
     125
 }
 
-priv fn run(dir: str, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let first: u64 = if args.len() > 1 && args[1] == "--" { 2 } else { 1 }
+priv fn run(dir: str, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let explicit = args[0] == "run" || args[0] == "test" || args[0] == "err" || args[0] == "summary"
+    let input = args[0] == "read" || args[0] == "smart" || args[0] == "log" || args[0] == "json"
+    let first: u64 = if !explicit { 0 } else if args.len() > 1 && args[1] == "--" { 2 } else { 1 }
     if args.len() <= first || args[first].starts_with("-") || args[first].is_empty() {
         return problem("expected a command after run")
     }
@@ -182,10 +195,17 @@ priv fn run(dir: str, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs,
     std.sys.arg(mut cmd, CAPTURE)
     std.sys.arg(mut cmd, "hemostat")
     std.sys.arg(mut cmd, dir)
-    for i in first..args.len() {
+    if input { std.sys.arg(mut cmd, "/bin/cat"); std.sys.arg(mut cmd, "--") }
+    let begin = if input { 1u64 } else { first }
+    for i in begin..args.len() {
         std.sys.arg(mut cmd, args[i])
     }
-    let child = std.sys.Process.run_status(cmd)?
+    let proc = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Inherit, stdout: .Capture, stderr: .Capture,
+        own_group: false, reset_sigpipe: true
+    })?
+    let child = std.sys.IoChild.close(move proc)?
+    let command = std.path.file_name(args[first]) ?? "unknown"
     let id = child.stdout.trim()
     if !valid_id(id) { return problem("could not create a private log in $dir") }
     let code: u8 = match child.status {
@@ -196,18 +216,33 @@ priv fn run(dir: str, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs,
     let path = "$dir/$id"
     let raw = std.sys.Fs.read_regular_bounded_nofollow(path, 16777216) catch {
         std.sys.IoError { .. } => {
-            std.sys.Stdio.eprintln("exit $code | preview unavailable (16 MiB limit) | hemostat show $id")
+            let msg = "exit $code | preview unavailable (16 MiB limit) | hemostat show $id"
+            std.sys.Stdio.eprintln(msg)
+            if (try std.sys.Fs.lstat(path)) is .Ok(st) {
+                record_run(dir, id, code, st.len, msg.len()+1, command, child.elapsed_ms)
+            }
             return code
         }
     }
     let bytes = raw.len()
-    let view_text = preview(std.bytes.Bytes.into_str_lossy(move raw))
-    std.sys.Stdio.write_out(view_text)?
-    std.sys.Stdio.write_out("exit $code | $bytes bytes | hemostat show $id\n")?
+    let mode = if explicit && args[0] != "run" { args[0].clone() } else { filter_mode(args, first) }
+    let log = std.bytes.Bytes.into_str_lossy(move raw)
+    let body = render_filter(mode, log)
+    let footer = "exit $code | $bytes bytes | hemostat show $id\n"
+    std.sys.Stdio.write_out(body)?
+    let extra: u64 = 0
+    if explicit {
+        std.sys.Stdio.write_out(footer)?
+        extra = footer.len()
+    } else if body != log {
+        std.sys.Stdio.eprintln("hemostat show $id")
+        extra = 15 + id.len()
+    }
+    record_run(dir, id, code, bytes, body.len() + extra, command, child.elapsed_ms)
     code
 }
 
-priv fn inspect(path: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+pub fn inspect(path: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     if args[0] == "show" && args.len() == 2 {
         let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
         defer { std.sys.Fs.close(move fd) ?? () }
@@ -220,6 +255,7 @@ priv fn inspect(path: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.
             std.sys.Stdio.write_out(chunk.view_of())?
             offset += n
         }
+        record_recall(path, meta.len)
         return 0
     }
     let searching = args[0] == "search"
@@ -239,6 +275,7 @@ priv fn inspect(path: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.
     let raw = std.sys.Fs.read_regular_bounded_nofollow(path, 16777216)?
     let log = std.bytes.Bytes.into_str_lossy(move raw)
     let found = false
+    let recalled: u64 = 0
     let pending = ""
     let pos: u64 = 0
     let number: u64 = 0
@@ -256,19 +293,49 @@ priv fn inspect(path: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.
         pending.push("\n")
         if pending.len() >= 65536 {
             std.sys.Stdio.write_out(pending)?
+            recalled += pending.len()
             pending = ""
         }
         found = true
     }
     if !pending.is_empty() { std.sys.Stdio.write_out(pending)? }
+    record_recall(path, recalled + pending.len())
     if found { 0 } else { 1 }
 }
 
-priv fn cli() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn cli() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
     let args = std.os.args()
+    if args.len() == 1 && args[0] == "--version" {
+        std.sys.Stdio.write_out("hemostat 0.1.0\n")?
+        return 0
+    }
+    if args.len() == 4 && (args[0] == "summary" || args[0] == "test" || args[0] == "err") && args[1] == "--shell" {
+        let script: Vec<str> = [args[0].clone(),args[2].clone(),"-c",args[3].clone()]
+        args = move script
+    }
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         std.sys.Stdio.write_out("$HELP\n")?
         return 0
+    }
+    if args[0] == "proxy" || args[0] == "bypass" {
+        let first: u64 = if args.len() >= 2 && args[1] == "--" { 2 } else { 1 }
+        if first >= args.len() || args[first].starts_with("-") || args[first].is_empty() {
+            return problem("expected command")
+        }
+        let cmd = std.sys.command("/bin/sh")
+        std.sys.arg(mut cmd,"-c")
+        std.sys.arg(mut cmd,r#"exec "$@""#)
+        std.sys.arg(mut cmd,"hemostat")
+        for i in first..args.len() { std.sys.arg(mut cmd,args[i]) }
+        let proc = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: .Inherit, stdout: .Inherit, stderr: .Inherit,
+            own_group: false, reset_sigpipe: true
+        })?
+        return match std.sys.IoChild.close_exit(move proc)? {
+            .Code { code } => code,
+            .Signal { number } => 128 + number,
+            .Unknown => 125,
+        }
     }
     let home = std.sys.Env.var("HOME") ?? ""
     let dir = std.sys.Env.var("HEMOSTAT_DIR") ?? (if home.is_empty() { "" } else { "$home/.hemostat" })
@@ -279,7 +346,21 @@ priv fn cli() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.St
             return problem("use a private directory with mode 0700")
         }
     }
-    if args[0] == "run" { return run(dir, args)? }
+    if args[0] == "recall" || args[0] == "gain" || args[0] == "history" || args[0] == "rewrite" || args[0] == "hook" || args[0] == "init" {
+        return usage_dispatch(dir, args)?
+    }
+    if args[0] == "filter" || args[0] == "pipe" {
+        if args.len() < 2 { return problem("expected filter name") }
+        let mode = filter_mode(args, 1)
+        if mode == "generic" && args[0] == "pipe" { return problem("unknown filter") }
+        let bytes = std.sys.Stdio.read_all_bytes(16777216)?
+        let log = std.bytes.Bytes.into_str_lossy(move bytes)
+        std.sys.Stdio.write_out(render_filter(mode, log))?
+        return 0
+    }
+    if args[0] == "run" || args[0] == "err" || args[0] == "summary" || args[0] == "test" || filter_mode(args, 0) != "generic" {
+        return run(dir, args)?
+    }
     if args.len() >= 2 && (args[0] == "show" || args[0] == "search") {
         if !valid_id(args[1]) { return problem("invalid log ID") }
         return inspect("$dir/${args[1]}", args)?
@@ -287,7 +368,7 @@ priv fn cli() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.St
     problem(HELP)
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     cli() catch { std.sys.IoError { .. } => problem("I/O failed. Check log ID, permissions and the 16 MiB filter limit.") }
 }
 
@@ -309,4 +390,13 @@ test "numbered source context does not crowd out assertion values" {
 test "colored errors, CRLF, empty lines and unterminated final line" {
     let out = preview("\x1b[31merror: red\x1b[0m\r\n\r\nsecond\r\nlast")
     assert out == "1 | error: red\n3 | second\n4 | last\n"
+}
+
+test "all fifteen distinct errors survive" {
+    let log = ""
+    for i in 0..15 {
+        log.push("error: MISSING_$i in source\ncompiling\ncompiling\ncompiling\n")
+    }
+    let body = preview(log)
+    for i in 0..15 { assert body.contains("MISSING_$i in source") }
 }
