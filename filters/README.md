@@ -24,3 +24,17 @@ Only load trusted custom patterns. Python regex semantics and performance differ
 Use up to 16 named filters in order. Prefix a Blood stdin filter with `native/`. Use `--config` for an explicit trusted TOML file. Stages transform text only. They cannot execute commands from the stream. Each input is limited to 16 MiB. Review the raw log before acting on a shortened result.
 
 Dependency summaries list direct package names or group names in package.json, pyproject.toml, Cargo.toml and composer.json. Session reads an explicitly supplied local JSONL export with Bash or RunCommand tool-use blocks. It reports wrapped, eligible and unsupported counts. Discover lists missed opportunities grouped by executable using the native rewrite policy. Avoid running it on sensitive exports on shared systems as each candidate passes through local process arguments. No history is uploaded, no commands from the file run, and no projected savings are invented.
+
+## Calling the companion through the CLI
+
+The Linux executable can launch these helpers when the trusted `filters/` directory is installed beside it and /usr/bin/python3 is at least 3.11. Keep both in a directory writable only by trusted users. The native capture, replay and agent hooks remain independent.
+
+    hemostat rules list
+    hemostat verify
+    hemostat deps .
+    hemostat pipeline --check gcc native/test
+    hemostat session exported.jsonl
+    hemostat learn exported.jsonl --minimum 2
+    hemostat cc-economics daily.json --period monthly --per-million 3.00
+
+Learn looks for recurring changes in option names on adjacent failures and successful retries of the same program within a session. It omits option values and positional arguments. Patterns are suggestions only. No configuration is written. The economics command aligns a ccusage daily JSON export (date and totalCost) with local gain estimates by day, Monday-based week or month. Use matching UTC dates and project scope. The optional USD input price per million estimates the hypothetical value of reduced context. Actual invoices depend on model, caching, retries and output. Missing data stays null.

@@ -1,6 +1,8 @@
 """Opt-in project and pipeline helpers. Never execute commands found in input."""
 
 import argparse
+from decimal import Decimal, InvalidOperation
+from analytics import corrections, economics
 from collections import Counter
 import json
 from pathlib import Path
@@ -149,6 +151,15 @@ def main():
     commands.add_parser("deps").add_argument(
         "root", type=Path, nargs="?", default=Path.cwd()
     )
+    learn = commands.add_parser("learn")
+    learn.add_argument("export", type=Path)
+    learn.add_argument("--minimum", type=int, default=2)
+    econ = commands.add_parser("cc-economics")
+    econ.add_argument("export", type=Path)
+    econ.add_argument(
+        "--period", choices=("daily", "weekly", "monthly"), default="daily"
+    )
+    econ.add_argument("--per-million", type=Decimal)
     for mode in ("session", "discover"):
         commands.add_parser(mode).add_argument("export", type=Path)
     for mode in ("pipeline", "methods"):
@@ -160,6 +171,10 @@ def main():
     args = p.parse_args()
     if args.mode == "deps":
         result = deps(args.root)
+    elif args.mode == "learn":
+        result = corrections(read(args.export), args.minimum)
+    elif args.mode == "cc-economics":
+        result = economics(json.loads(read(args.export)), args.period, args.per_million)
     elif args.mode in ("session", "discover"):
         result = session(read(args.export))
         if args.mode == "discover":
@@ -175,5 +190,12 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        InvalidOperation,
+        OSError,
+        subprocess.CalledProcessError,
+    ) as error:
         sys.exit(str(error))

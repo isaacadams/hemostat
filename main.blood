@@ -19,6 +19,13 @@ hemostat show ID --lines START:END     Read an inclusive range (1-based)
 hemostat search ID TEXT                Find literal text and print matching lines
 hemostat show ID --errors              List diagnostic lines
 
+Optional commands with the filters directory and Python 3.11+
+hemostat rules list|filter|run|verify   Apply declarative filters
+hemostat methods|pipeline|verify       Inspect, compose or test filter definitions
+hemostat deps [ROOT]                   Summarize project manifest dependencies
+hemostat session|discover|learn FILE   Analyze an exported agent transcript
+hemostat cc-economics FILE             Compare ccusage spending with output estimates
+
 Logs live in ~/.hemostat or the private directory set in HEMOSTAT_DIR.
 """
 
@@ -316,6 +323,10 @@ priv fn cli() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.St
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         std.sys.Stdio.write_out("$HELP\n")?
         return 0
+    }
+    if args[0] == "rules" || args[0] == "verify" || args[0] == "methods" || args[0] == "pipeline" ||
+        args[0] == "deps" || args[0] == "session" || args[0] == "discover" || args[0] == "learn" || args[0] == "cc-economics" {
+        return companion(args)?
     }
     if args[0] == "proxy" || args[0] == "bypass" {
         let first: u64 = if args.len() >= 2 && args[1] == "--" { 2 } else { 1 }

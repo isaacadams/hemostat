@@ -1,0 +1,27 @@
+namespace hemostat
+
+// Optional companion commands use Python's standard TOML and regex modules.
+// Resolve relative to the trusted installation, never the caller's project.
+pub fn companion(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let exe = std.sys.Fs.resolve("/proc/self/exe")?
+    let root = std.path.parent(exe) ?? { return problem("cannot locate the installation directory") }
+    let rules = args[0] == "rules" || args[0] == "verify"
+    let script = if rules { "$root/filters/rules.py" } else { "$root/filters/tools.py" }
+    if !std.sys.Fs.exists(script)? {
+        return problem("this optional command requires the filters directory beside the hemostat executable")
+    }
+    let cmd = std.sys.command("/usr/bin/python3")
+    std.sys.arg(mut cmd, "-Es")
+    std.sys.arg(mut cmd, script)
+    let start: u64 = if args[0] == "rules" { 1 } else { 0 }
+    for i in start..args.len() { std.sys.arg(mut cmd, args[i]) }
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Inherit, stdout: .Inherit, stderr: .Inherit,
+        own_group: false, reset_sigpipe: true
+    })?
+    match std.sys.IoChild.close_exit(move child)? {
+        .Code { code } => code,
+        .Signal { number } => 128 + number,
+        .Unknown => 125,
+    }
+}
