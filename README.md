@@ -23,6 +23,8 @@ exit 1 | 13977 bytes | hemostat show dL2RZzjfUHBi
 
 ## Compared with RTK
 
+The demo and comparison below use the [a42b52f build](https://github.com/isaacadams/hemostat/tree/a42b52fac6e292de6e4ebc75a0434a9b00cfca13). See the [follow-up audit](AUDIT.md) for feature gaps, fixes and new performance measurements.
+
 Across ten logs, Hemostat returned **704 tokens** and kept **24 of 31** selected details. RTK’s `err` mode returned 12,454 tokens and kept 26. One repeated-warning log accounted for 12,000 of those RTK tokens. Across the other nine logs combined, `rtk err` was shorter at 454 tokens versus 668 for Hemostat.
 
 Hemostat missed seven errors in one log with 15 distinct failures. Use `hemostat show ID --errors` to check for additional matches. [Compare all three RTK modes and reproduce the measurements](benchmarks/).
@@ -37,6 +39,7 @@ blood lint
 blood test
 blood build -o hemostat
 ./tests/cli.sh
+python3 tests/workflows.py
 ./demo.sh
 ```
 
@@ -54,7 +57,7 @@ hemostat show dL2RZzjfUHBi > full.log
 ```
 
 - **run** captures combined stdout and stderr, waits for completion and returns the child status. A signal maps to 128 plus its number. Hemostat uses 125 for internal errors. Use noninteractive commands because stdin is closed to input.
-- **Preview** includes up to eight distinct diagnostic excerpts before the last three lines, then the last three lines. Diagnostic candidates include common resource failures and the first JavaScript or Python stack location immediately following a diagnostic. Excerpts are deduplicated, clipped at a UTF-8 boundary within 200 bytes and stripped of control characters. Keyword matching may miss failures or include harmless messages. Always check the exit code.
+- **Preview** includes up to eight distinct diagnostic excerpts before the last three lines, then the last three lines. Failures take priority over warnings and numbered source excerpts. Diagnostic candidates include common resource failures and the first JavaScript or Python stack location immediately following a diagnostic. Excerpts are deduplicated, clipped at a UTF-8 boundary within 200 bytes and stripped of control characters. Keyword matching may miss failures or include harmless messages. Always check the exit code.
 - **show** streams the original merged bytes, including terminal controls. Redirect untrusted or binary logs to a file.
 - **--lines** selects a 1-based inclusive range. **search** matches literal, case-sensitive text. **--errors** matches diagnostic keywords without adding stack context. These filters print numbered lines, retaining duplicates, and return 1 when nothing matches.
 - **Large logs** over 16 MiB bypass previews and filters. The replay command is printed on stderr in this case. Full replay remains available.

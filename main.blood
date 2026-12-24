@@ -33,45 +33,120 @@ priv fn valid_id(id: str) -> bool {
     true
 }
 
-priv fn diagnostic(line: str) -> bool {
+// 0 = ordinary, 1 = warning, 2 = failure. A short line cannot match.
+priv fn priority(line: str) -> u8 {
+    if line.len() < 4 { return 0 }
     let s = std.text.ascii_lower_str(line)
-    s.contains("error") || s.contains("fail") || s.contains("panic") ||
-    s.contains("fatal") || s.contains("exception") || s.contains("traceback") ||
-    s.contains("assertion") || s.contains("warning:") ||
-    s.contains("denied") || s.contains("exceeded") || s.contains("timed out") ||
-    s.contains("out of memory") || s.contains("no space left")
+    if s.contains("error") || s.contains("fail") || s.contains("panic") ||
+        s.contains("fatal") || s.contains("exception") || s.contains("traceback") ||
+        s.contains("assertion") || s.contains("denied") || s.contains("exceeded") ||
+        s.contains("timed out") || s.contains("out of memory") || s.contains("no space left") {
+        return 2
+    }
+    let left = std.text.trim_start_view(s)
+    if left.starts_with("expected:") || left.starts_with("received:") || left.starts_with("actual:") { return 2 }
+    if s.contains("warning:") { 1 } else { 0 }
 }
 
 priv fn excerpt(line: str) -> str {
     let end = line.floor_char_boundary(std.num.min(line.len(), 200))
     let s = ""
+    let escape = false
+    let csi = false
     for c in line[0..end].chars() {
-        if c >= 32 && !(c >= 127 && c <= 159) {
-            std.text.push_char(mut s, c)
+        if c == 27 { escape = true; csi = false; continue }
+        if escape {
+            escape = false
+            if c == '[' { csi = true; continue }
         }
+        if csi {
+            if c >= 64 && c <= 126 { csi = false; continue }
+            if c >= 32 && c <= 63 { continue }
+            csi = false
+        }
+        if c >= 32 && !(c >= 127 && c <= 159) { std.text.push_char(mut s, c) }
     }
     if end < line.len() { s.push("…") }
     s
 }
 
+priv struct Entry {
+    number: u64
+    text: str
+    secondary: bool
+}
+
+// Walk LF boundaries without allocating a vector proportional to line count.
+priv fn line_end(log: str, start: u64, nl: u64) -> u64 {
+    if nl > start && log.byte(nl - 1) == 13 { nl - 1 } else { nl }
+}
+
+// Numbered source excerpts often repeat words such as "error" in test code.
+// Keep them accessible in the full log without crowding out the actual failure.
+priv fn source_excerpt(line: str) -> bool {
+    let s = std.text.trim_start_view(line)
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) >= 48 && s.byte(i) <= 57 { i += 1 }
+    i > 0 && i + 2 < s.len() && s.byte(i) == 32 && s.byte(i+1) == 124 && s.byte(i+2) == 32
+}
+
 priv fn preview(log: str) -> str {
-    let lines = std.text.lines_views(log)
-    let out = ""
-    let seen: Set<str> = Set.new()
-    for i in 0..lines.len() {
-        if i + 3 < lines.len() {
-            if seen.len() >= 8 { continue }
-            // Preserve the first stack location when separated from the log tail.
-            if !diagnostic(lines[i]) {
-                let frame = lines[i].trim()
-                if i == 0 || !(frame.starts_with("at ") || frame.starts_with("File \"")) || !diagnostic(lines[i-1]) { continue }
-            }
+    let n = log.len()
+    if n == 0 { return "" }
+    let count = std.bytes.count_byte(log, 10) + (if log.byte(n-1) == 10 { 0u64 } else { 1u64 })
+    let entries: Vec<Entry> = []
+    let previous: u8 = 0
+    let previous_start: u64 = 0
+    let previous_end: u64 = 0
+    let important: u64 = 0
+    let limited = false
+    let pos: u64 = 0
+    let number: u64 = 0
+    while pos < n {
+        let start = pos
+        let nl = std.text.find_byte_in(log, start, n, 10)
+        pos = nl + 1
+        number += 1
+        let early = number + 3 <= count
+        if early && important >= 8 { limited = true; continue }
+        let line: view str = log[start..line_end(log,start,nl)]
+        if early && line.len() < 4 { previous = 0; previous_end = previous_start; continue }
+        // Adjacent identical lines have the same diagnostic and excerpt.
+        // Do not skip a tail line or the line after a stack-context match.
+        if early && number > 1 && line == log[previous_start..previous_end] { continue }
+        previous_start = start
+        previous_end = line_end(log,start,nl)
+        let kind = if early { priority(line) } else { 2u8 }
+        if early && kind == 2 && source_excerpt(line) { kind = 1 }
+        let prior = previous
+        previous = kind
+        if kind == 0 && prior != 0 {
+            let at = std.text.trim_view(line)
+            if at.starts_with("at ") || at.starts_with("File \"") { kind = prior }
         }
-        let s = excerpt(lines[i])
-        if s.is_empty() || seen.contains(s) { continue }
-        out.push("${i + 1} | $s\n")
-        let _ = seen.insert(move s)
+        if kind == 0 { continue }
+        if kind == 1 && entries.len() >= 8 { limited = true; continue }
+        let text = excerpt(line)
+        if text.is_empty() { continue }
+        let duplicate = false
+        let last_secondary = entries.len()
+        for i in 0..entries.len() {
+            if entries[i].text == text { duplicate = true; break }
+            if entries[i].secondary { last_secondary = i }
+        }
+        if duplicate { continue }
+        if early && entries.len() == 8 {
+            // A later failure takes precedence over a warning or source echo.
+            if last_secondary == entries.len() { continue }
+            limited = true
+            let _ = entries.remove(last_secondary) ?? continue
+        }
+        if kind == 2 { important += 1 }
+        entries.push(Entry { number, text: move text, secondary: kind == 1 })
     }
+    let out = ""
+    for item in entries { out.push("${item.number} | ${item.text}\n") }
+    if limited { out.push("[preview capped at 8 early excerpts; inspect the saved log for more]\n") }
     out
 }
 
@@ -125,9 +200,10 @@ priv fn run(dir: str, args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs,
             return code
         }
     }
-    let view_text = preview(std.text.from_utf8_lossy(raw.view_of()))
+    let bytes = raw.len()
+    let view_text = preview(std.bytes.Bytes.into_str_lossy(move raw))
     std.sys.Stdio.write_out(view_text)?
-    std.sys.Stdio.write_out("exit $code | ${raw.len()} bytes | hemostat show $id\n")?
+    std.sys.Stdio.write_out("exit $code | $bytes bytes | hemostat show $id\n")?
     code
 }
 
@@ -161,16 +237,30 @@ priv fn inspect(path: str, args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.
         if start == 0 || end < start { return problem("invalid range") }
     }
     let raw = std.sys.Fs.read_regular_bounded_nofollow(path, 16777216)?
-    let log = std.text.from_utf8_lossy(raw.view_of())
-    let lines = std.text.lines_views(log)
+    let log = std.bytes.Bytes.into_str_lossy(move raw)
     let found = false
-    for i in 0..lines.len() {
-        if i + 1 < start || i + 1 > end { continue }
-        if searching && !lines[i].contains(args[2]) { continue }
-        if errors && !diagnostic(lines[i]) { continue }
-        std.sys.Stdio.write_out("${i + 1} | ${lines[i]}\n")?
+    let pending = ""
+    let pos: u64 = 0
+    let number: u64 = 0
+    while pos < log.len() && number < end {
+        let from = pos
+        let nl = std.text.find_byte_in(log, from, log.len(), 10)
+        pos = nl + 1
+        number += 1
+        if number < start { continue }
+        let line: view str = log[from..line_end(log,from,nl)]
+        if searching && !line.contains(args[2]) { continue }
+        if errors && priority(line) == 0 { continue }
+        pending.push("$number | ")
+        pending.push(line)
+        pending.push("\n")
+        if pending.len() >= 65536 {
+            std.sys.Stdio.write_out(pending)?
+            pending = ""
+        }
         found = true
     }
+    if !pending.is_empty() { std.sys.Stdio.write_out(pending)? }
     if found { 0 } else { 1 }
 }
 
@@ -199,4 +289,24 @@ priv fn cli() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.St
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio } {
     cli() catch { std.sys.IoError { .. } => problem("I/O failed. Check log ID, permissions and the 16 MiB filter limit.") }
+}
+
+test "a later failure displaces a warning and a full preview is labelled" {
+    let log = "warning: 1\nwarning: 2\nwarning: 3\nwarning: 4\nwarning: 5\nwarning: 6\nwarning: 7\nwarning: 8\nFATAL: disk full\nx\ny\nz"
+    let out = preview(log)
+    assert out.contains("9 | FATAL: disk full")
+    assert !out.contains("warning: 8")
+    assert out.contains("preview capped")
+}
+
+test "numbered source context does not crowd out assertion values" {
+    let out = preview("34 | error a\n35 | error b\n36 | error c\n37 | error d\n38 | error e\n39 | error f\n40 | error g\n41 | test failure\nError: mismatch\nExpected: 12\nReceived: 14\n  at billing.ts:5\na\nb\nc")
+    assert out.contains("Error: mismatch")
+    assert out.contains("Expected: 12") && out.contains("Received: 14")
+    assert out.contains("at billing.ts:5")
+}
+
+test "colored errors, CRLF, empty lines and unterminated final line" {
+    let out = preview("\x1b[31merror: red\x1b[0m\r\n\r\nsecond\r\nlast")
+    assert out == "1 | error: red\n3 | second\n4 | last\n"
 }

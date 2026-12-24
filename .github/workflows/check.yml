@@ -24,3 +24,4 @@ jobs:
           blood test
           blood build -o hemostat
           ./tests/cli.sh
+          python3 tests/workflows.py
