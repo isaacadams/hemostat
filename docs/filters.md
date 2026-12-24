@@ -53,3 +53,7 @@ python3 tests/filters.py /path/to/rtk
 ```
 
 The upstream checks verify selected filenames, failure names, messages and counts. They print byte lengths to help investigate regressions. They do not compare the entire output to RTK, prove equal diagnostic quality, or measure AI accuracy.
+
+## Wider corpus check
+
+Run `python3 tests/corpus.py /path/to/rtk` with the pinned checkout. This checks all 214 files named `*_raw.*` under the upstream fixtures and 12 Go JSONL logs. It decompresses the two gzip files. Each input goes through a representative filter selected from its name, then separately through capture with cat and full replay. It checks for nonempty UTF-8 output on nonblank inputs and exact saved bytes. It never runs a command from a fixture. All 226 inputs passed locally. Only the 16 targeted tests above check specific diagnostic details. None of these checks certifies all RTK commands or their options.

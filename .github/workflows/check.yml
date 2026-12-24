@@ -40,3 +40,4 @@ jobs:
           python3 tests/filters.py .blood/reference
           python3 benchmarks/replay.py .blood/reference > "$RUNNER_TEMP/replays"
           test "$(wc -l < "$RUNNER_TEMP/replays")" -eq 75
+          python3 tests/corpus.py .blood/reference
