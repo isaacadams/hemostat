@@ -2,9 +2,9 @@
 
 Give a coding agent a short diagnostic first. Keep the complete terminal log on your machine so the agent can request exact lines without running the command again.
 
-[![Watch the hemostat demo](docs/demo.gif)](docs/demo.mp4)
+[![Watch the Hemostat demo](docs/demo.gif)](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4)
 
-[Watch with sound · 18 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4)
+[Watch with sound · 18 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Run the synthetic test shown in the video](demo.sh)
 
 ```sh
 hemostat run -- npm test
