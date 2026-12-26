@@ -6,7 +6,7 @@ One test fails. Your coding agent gets a thousand lines of passing tests just to
 
 [![Watch the Hemostat demo](docs/demo.gif)](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4)
 
-[Watch the demo · 22 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Reproduce the video example](benchmarks/README.md#opening-example) · [Sound effects in Blood](docs/sound/)
+[Watch with sound · 24 seconds · 1080p](https://raw.githubusercontent.com/isaacadams/hemostat/main/docs/demo.mp4) · [Made with Bloodshot](docs/bloodshot/) · [Transcript](docs/demo.vtt) · [Reproduce the log replay](benchmarks/README.md#opening-example)
 
 ```sh
 hemostat run -- npm test

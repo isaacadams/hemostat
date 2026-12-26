@@ -1,23 +1,25 @@
 WEBVTT
 
 00:00.000 --> 00:04.000
-One failed test in 5,004 lines.
+One test fails in 5,004 lines.
+How much of that log does an agent need?
 
-00:04.000 --> 00:09.000
-Hemostat shows the failing test, the error
-and the source line in a short preview.
+00:04.000 --> 00:08.000
+Hemostat finds the failed checkout test.
+It expected HTTP 200 and got 503.
 
-00:09.000 --> 00:12.000
-Read the surrounding lines from the saved log
-without running the tests again.
+00:08.000 --> 00:12.000
+Read lines 2,500 through 2,504 from
+the saved log without another test run.
 
-00:12.000 --> 00:15.800
-Hemostat and full logs each solved 3 of 6 repairs.
-RTK (Rust) solved 2.
+00:12.000 --> 00:16.000
+Hemostat and full logs each fixed
+3 of 6 bugs. RTK in Rust fixed 2.
 
-00:15.800 --> 00:19.000
-Hemostat (Blood) used 1,261 tokens including follow-ups,
-34% fewer than full logs. RTK used 2,840.
+00:16.000 --> 00:20.000
+Hemostat used 1,261 tokens, full logs 1,906
+and RTK 2,840, including follow-ups.
 
-00:19.000 --> 00:22.000
-Hemostat · github.com/isaacadams/hemostat
+00:20.000 --> 00:24.000
+Hemostat · Built with Blood
+github.com/isaacadams/hemostat

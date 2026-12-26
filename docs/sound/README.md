@@ -1,6 +1,6 @@
-# Demo sound effects
+# Earlier demo sound effects
 
-Both videos use [Blood’s audio library](https://github.com/anomalyco/blood/tree/v0.0.22/pkg/audio) at v0.0.22. The shared renderer uses its noise generator, state-variable filter and WAV encoder for the typing, clicks and transitions. It reads no audio files. Each video uses one sweep for the benchmark reveal, with shorter mechanical clicks and impacts elsewhere. The final stereo mix combines these effects with an original instrumental score generated separately with Sound. The renderer here produces the effects alone.
+The current film uses the [Bloodshot score and effects](../bloodshot/). The Blood 0.0.22 files here are an archive of the previous effects generator.
 
 From this directory with Blood 0.0.22 and Clang 19 installed, run
 
